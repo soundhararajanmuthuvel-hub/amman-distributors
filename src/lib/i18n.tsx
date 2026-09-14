@@ -28,8 +28,10 @@ export const translations = {
     purchaseEntry: "Purchase Entry",
     suppliersPayables: "Suppliers & Payables",
     staffAttendance: "Staff & Owner Attendance",
+    dutyManagement: "Absence-Based Duty Escalation",
     usersSuperadmin: "Users & Superadmin",
     allocateStock: "Allocate Stock",
+
     routeSetup: "Route Setup",
     productsMaster: "Products Master",
     returnsMgmt: "Returns & Damage",
@@ -174,7 +176,9 @@ export const translations = {
     purchaseEntry: "கொள்முதல் பதிவு (Purchase)",
     suppliersPayables: "சப்ளையர் பாக்கி விவரம்",
     staffAttendance: "பணியாளர் & உரிமையாளர் வருகை",
+    dutyManagement: "விடுப்பு சார் சரக்கு விநியோகம் & பொறுப்பு",
     usersSuperadmin: "பயனாளர் & சூப்பர் அட்மின்",
+
     allocateStock: "சரக்கு பிரித்து வழங்குதல் (Allocate)",
     routeSetup: "வழித்தட அமைப்புகள்",
     productsMaster: "பொருட்கள் பட்டியல் (Products)",

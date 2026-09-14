@@ -409,5 +409,48 @@ export function seedState(): AppState {
     },
     session: null,
     today,
+    staffAvailability: [
+      {
+        id: `avail_s1_${today}`,
+        businessDate: today,
+        userId: "s1",
+        role: "salesman",
+        attendanceStatus: "present",
+        leaveStatus: "available",
+        isAvailable: true,
+      },
+      {
+        id: `avail_s2_${today}`,
+        businessDate: today,
+        userId: "s2",
+        role: "salesman",
+        attendanceStatus: "present",
+        leaveStatus: "available",
+        isAvailable: true,
+      },
+      {
+        id: `avail_user_sup1_${today}`,
+        businessDate: today,
+        userId: "user_sup1",
+        role: "supervisor",
+        attendanceStatus: "present",
+        leaveStatus: "available",
+        isAvailable: true,
+      },
+    ],
+    activeDutyAssignment: {
+      id: `duty_${today}`,
+      businessDate: today,
+      assignmentType: "NONE",
+      requiredPersonCount: 1,
+      status: "NOT_REQUIRED",
+      absentStaffCount: 0,
+      absentStaffIds: [],
+      affectedRoutes: [],
+      reason: "All operational staff available",
+    },
+    dutyMembers: [],
+    dutyAuditLogs: [],
   };
 }
+

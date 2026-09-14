@@ -24,9 +24,15 @@ import {
   customerPurchaseTrends,
   notifications,
   auditLogs,
+  dailyStaffAvailability,
+  temporaryDutyAssignments,
+  temporaryDutyMembers,
+  assignmentStockAllocations,
+  assignmentAuditLogs,
 } from "../db/schema";
 import { db } from "../db";
-import { eq, and, sql, desc } from "drizzle-orm";
+import { eq, and, sql, desc, inArray } from "drizzle-orm";
+
 
 /**
  * Shared services layer representing database actions
@@ -1296,5 +1302,838 @@ export const closeDay = createServerFn({ method: "POST" })
   .handler(async ({ data: payload }) => {
     return await closeDayService(payload.userId, payload.date, payload.checkOutTime);
   });
+
+// =========================================================================
+// --- 11. ABSENCE-BASED STOCK SUPPLY & SUPERVISOR ESCALATION SERVICES ---
+// =========================================================================
+
+/**
+ * Pure evaluation logic for staff availability & backup level
+ * Deterministically computes assignment case based on available salesmen and supervisor
+ */
+export function calculateStaffDutyCase(params: {
+  salesmenTotal: number;
+  salesmenUnavailable: string[];
+  supervisorTotal: number;
+  supervisorUnavailable: string[];
+}) {
+  const { salesmenUnavailable, supervisorUnavailable } = params;
+  const unavailableOperationalCount = salesmenUnavailable.length + supervisorUnavailable.length;
+  const isSupervisorUnavailable = supervisorUnavailable.length > 0;
+
+  if (unavailableOperationalCount === 0) {
+    return {
+      assignmentType: "NONE" as const,
+      requiredPersonCount: 1,
+      status: "NOT_REQUIRED" as const,
+      badgeLevel: "GREEN" as const,
+      description: "Normal staffing. No backup required.",
+    };
+  }
+
+  // CASE 1: 1 Person Absent (1 Salesman OR 1 Supervisor)
+  if (unavailableOperationalCount === 1) {
+    if (isSupervisorUnavailable) {
+      // Supervisor absent alone: supervisor cannot cover himself, escalate to Senior Management
+      return {
+        assignmentType: "SENIOR_MANAGEMENT" as const,
+        requiredPersonCount: 1,
+        status: "PENDING_ASSIGNMENT" as const,
+        badgeLevel: "YELLOW" as const,
+        description: "Supervisor is absent. Senior management stock supply duty required.",
+      };
+    }
+
+    // 1 Salesman absent, Supervisor is available -> Supervisor assigned
+    return {
+      assignmentType: "SUPERVISOR" as const,
+      requiredPersonCount: 1,
+      status: "ASSIGNED" as const,
+      badgeLevel: "YELLOW" as const,
+      description: "Supervisor assigned for temporary stock supply & route distribution.",
+    };
+  }
+
+  // CASE 2: 2 People Absent (e.g. 2 Salesmen, or 1 Salesman + Supervisor)
+  if (unavailableOperationalCount === 2) {
+    return {
+      assignmentType: "SENIOR_MANAGEMENT" as const,
+      requiredPersonCount: 1,
+      status: "PENDING_ASSIGNMENT" as const,
+      badgeLevel: "ORANGE" as const,
+      description: "Senior Management Stock Supply Required. Super Admin or Owner duty claim needed.",
+    };
+  }
+
+  // CASE 3: 3 or more People Absent (e.g. Salesman 1 + Salesman 2 + Supervisor)
+  return {
+    assignmentType: "TWO_PERSON_SENIOR" as const,
+    requiredPersonCount: 2,
+    status: "PENDING_TWO_PERSON_ASSIGNMENT" as const,
+    badgeLevel: "RED" as const,
+    description: "Critical Staffing Level — Two Senior Managers Required for stock supply & distribution.",
+  };
+}
+
+/**
+ * Evaluates current staff availability for businessDate and updates or creates duty assignment idempotently
+ */
+export const evaluateStaffAvailabilityService = async (businessDate: string, performedBy = "system") => {
+  if (!db) {
+    return { error: "DB_DISCONNECTED" };
+  }
+
+  return await db.transaction(async (tx) => {
+    // 1. Fetch active operational staff (Salesmen and Supervisor)
+    const allUsers = await tx.select().from(users).where(eq(users.active, true));
+    const salesmen = allUsers.filter((u) => u.role === "salesman");
+    const supervisors = allUsers.filter((u) => u.role === "supervisor");
+    const seniorUsers = allUsers.filter((u) => u.role === "admin" || (u.role as string) === "superadmin");
+
+    // 2. Fetch or initialize daily_staff_availability for businessDate
+    const existingAvail = await tx
+      .select()
+      .from(dailyStaffAvailability)
+      .where(eq(dailyStaffAvailability.businessDate, new Date(businessDate)));
+
+    const availMap = new Map<string, typeof dailyStaffAvailability.$inferSelect>();
+    for (const r of existingAvail) {
+      availMap.set(r.userId, r);
+    }
+
+    // Ensure every operational staff has an entry in daily_staff_availability
+    for (const u of [...salesmen, ...supervisors]) {
+      if (!availMap.has(u.id)) {
+        const id = `avail_${u.id}_${businessDate}`;
+        const newRecord = {
+          id,
+          businessDate: new Date(businessDate),
+          userId: u.id,
+          role: u.role,
+          attendanceStatus: "present",
+          leaveStatus: "available",
+          isAvailable: true,
+          reason: "Auto initialized for day",
+        };
+        await tx.insert(dailyStaffAvailability).values(newRecord);
+        availMap.set(u.id, newRecord as any);
+      }
+    }
+
+    // 3. Count unavailable staff: "absent" or "leave_approved" are treated as UNAVAILABLE
+    const salesmenUnavailable: string[] = [];
+    for (const s of salesmen) {
+      const rec = availMap.get(s.id);
+      if (
+        rec &&
+        (rec.attendanceStatus === "absent" ||
+          rec.leaveStatus === "leave_approved" ||
+          !rec.isAvailable)
+      ) {
+        salesmenUnavailable.push(s.id);
+      }
+    }
+
+    const supervisorUnavailable: string[] = [];
+    for (const sup of supervisors) {
+      const rec = availMap.get(sup.id);
+      if (
+        rec &&
+        (rec.attendanceStatus === "absent" ||
+          rec.leaveStatus === "leave_approved" ||
+          !rec.isAvailable)
+      ) {
+        supervisorUnavailable.push(sup.id);
+      }
+    }
+
+    const absentStaffIds = [...salesmenUnavailable, ...supervisorUnavailable];
+
+    // 4. Resolve affected routes
+    const affectedRoutes: string[] = [];
+    for (const sId of salesmenUnavailable) {
+      const rMatch = await tx.select().from(routes).where(eq(routes.salesmanId, sId)).limit(1);
+      if (rMatch.length > 0 && rMatch[0]?.routeName) {
+        affectedRoutes.push(rMatch[0].routeName);
+      } else {
+        affectedRoutes.push(`Route ${sId}`);
+      }
+    }
+
+    // 5. Compute Staff Duty Case
+    const decision = calculateStaffDutyCase({
+      salesmenTotal: salesmen.length,
+      salesmenUnavailable,
+      supervisorTotal: supervisors.length,
+      supervisorUnavailable,
+    });
+
+    // 6. Find or create daily assignment record
+    const existingAssignment = await tx
+      .select()
+      .from(temporaryDutyAssignments)
+      .where(eq(temporaryDutyAssignments.businessDate, new Date(businessDate)))
+      .limit(1);
+
+    let assignmentId = `duty_${businessDate}`;
+    let oldStatus = "NOT_REQUIRED";
+    let primaryUserId: string | null = null;
+
+    if (decision.assignmentType === "SUPERVISOR") {
+      // Pick first available supervisor
+      const availSup = supervisors.find((sp) => !supervisorUnavailable.includes(sp.id));
+      if (availSup) {
+        primaryUserId = availSup.id;
+      }
+    }
+
+    if (existingAssignment.length === 0) {
+      // Create new assignment
+      await tx.insert(temporaryDutyAssignments).values({
+        id: assignmentId,
+        businessDate: new Date(businessDate),
+        assignmentType: decision.assignmentType,
+        requiredPersonCount: decision.requiredPersonCount,
+        status: decision.status,
+        primaryUserId,
+        absentStaffCount: absentStaffIds.length,
+        absentStaffIds,
+        affectedRoutes,
+        reason: decision.description,
+      });
+
+      // Audit log creation
+      await tx.insert(assignmentAuditLogs).values({
+        id: `aud_duty_${Date.now()}`,
+        assignmentId,
+        action: "ASSIGNMENT_CREATED",
+        performedBy,
+        oldStatus: "NONE",
+        newStatus: decision.status,
+        metadata: {
+          absentStaffCount: absentStaffIds.length,
+          absentStaffIds,
+          assignmentType: decision.assignmentType,
+        },
+      });
+    } else {
+      const current = existingAssignment[0];
+      if (!current) throw new Error("ASSIGNMENT_NOT_FOUND");
+      assignmentId = current.id;
+      oldStatus = current.status;
+
+      // Preserve accepted status if still valid, or escalate / adjust
+      let newStatus = current.status;
+      if (oldStatus !== "COMPLETED" && oldStatus !== "CANCELLED") {
+        if (decision.status === "NOT_REQUIRED") {
+          newStatus = "NOT_REQUIRED";
+        } else if (decision.status === "PENDING_TWO_PERSON_ASSIGNMENT") {
+          if (current.assignmentType !== "TWO_PERSON_SENIOR") {
+            newStatus = "PENDING_TWO_PERSON_ASSIGNMENT";
+          }
+        } else if (decision.status === "PENDING_ASSIGNMENT") {
+          if (current.assignmentType === "NONE" || current.assignmentType === "SUPERVISOR") {
+            newStatus = "PENDING_ASSIGNMENT";
+          }
+        } else if (decision.status === "ASSIGNED") {
+          if (current.status === "NOT_REQUIRED") {
+            newStatus = "ASSIGNED";
+          }
+        }
+      }
+
+      await tx
+        .update(temporaryDutyAssignments)
+        .set({
+          assignmentType: decision.assignmentType,
+          requiredPersonCount: decision.requiredPersonCount,
+          status: newStatus,
+          primaryUserId: primaryUserId || current.primaryUserId,
+          absentStaffCount: absentStaffIds.length,
+          absentStaffIds,
+          affectedRoutes,
+          reason: decision.description,
+        })
+        .where(eq(temporaryDutyAssignments.id, assignmentId));
+
+      if (oldStatus !== newStatus) {
+        await tx.insert(assignmentAuditLogs).values({
+          id: `aud_duty_${Date.now()}`,
+          assignmentId,
+          action: "ASSIGNMENT_ESCALATED",
+          performedBy,
+          oldStatus,
+          newStatus,
+          metadata: {
+            absentStaffCount: absentStaffIds.length,
+            absentStaffIds,
+            assignmentType: decision.assignmentType,
+          },
+        });
+      }
+    }
+
+    // 7. Add notification if duty is required
+    if (decision.status !== "NOT_REQUIRED") {
+      let notifTitle = "Staffing Alert";
+      if (decision.assignmentType === "SUPERVISOR") {
+        notifTitle = "Supervisor Backup Required";
+      } else if (decision.assignmentType === "SENIOR_MANAGEMENT") {
+        notifTitle = "Senior Management Backup Required";
+      } else if (decision.assignmentType === "TWO_PERSON_SENIOR") {
+        notifTitle = "Critical Staffing Level — 2 Senior Managers Required";
+      }
+
+      await tx.insert(notifications).values({
+        id: `notif_duty_${Date.now()}`,
+        title: notifTitle,
+        message: decision.description,
+        type: decision.badgeLevel === "RED" ? "alert" : "warning",
+      });
+    }
+
+    return {
+      success: true,
+      assignmentId,
+      decision,
+      absentStaffCount: absentStaffIds.length,
+      absentStaffIds,
+      affectedRoutes,
+    };
+  });
+};
+
+/**
+ * Update staff attendance or leave status and immediately re-evaluate daily staffing
+ */
+export const updateStaffAvailabilityService = async (params: {
+  userId: string;
+  businessDate: string;
+  attendanceStatus: "present" | "absent" | "leave" | "half_day" | "pending_leave";
+  leaveStatus: "available" | "leave_requested" | "leave_approved" | "absent";
+  reason?: string;
+  performedBy: string;
+}) => {
+  if (!db) throw new Error("DATABASE_DISCONNECTED");
+
+  const { userId, businessDate, attendanceStatus, leaveStatus, reason, performedBy } = params;
+
+  await db.transaction(async (tx) => {
+    // 1. Find user role
+    const uMatch = await tx.select().from(users).where(eq(users.id, userId)).limit(1);
+    const userRole = uMatch[0]?.role || "salesman";
+
+    // 2. Compute availability boolean: approved leave or absent means isAvailable = false
+    const isAvailable = !(attendanceStatus === "absent" || leaveStatus === "leave_approved");
+
+    const existing = await tx
+      .select()
+      .from(dailyStaffAvailability)
+      .where(
+        and(
+          eq(dailyStaffAvailability.userId, userId),
+          eq(dailyStaffAvailability.businessDate, new Date(businessDate))
+        )
+      )
+      .limit(1);
+
+    if (existing.length > 0 && existing[0]) {
+      await tx
+        .update(dailyStaffAvailability)
+        .set({
+          attendanceStatus,
+          leaveStatus,
+          isAvailable,
+          reason: reason || existing[0].reason,
+        })
+        .where(eq(dailyStaffAvailability.id, existing[0].id));
+    } else {
+      await tx.insert(dailyStaffAvailability).values({
+        id: `avail_${userId}_${businessDate}`,
+        businessDate: new Date(businessDate),
+        userId,
+        role: userRole,
+        attendanceStatus,
+        leaveStatus,
+        isAvailable,
+        reason: reason || "",
+      });
+    }
+  });
+
+  // 3. Immediately trigger automatic staffing evaluation
+  return await evaluateStaffAvailabilityService(businessDate, performedBy);
+};
+
+/**
+ * Accept temporary duty assignment (enforcing RBAC and multi-manager approval)
+ */
+export const acceptTemporaryDutyService = async (params: {
+  assignmentId: string;
+  userId: string;
+  userRole: string;
+}) => {
+  if (!db) throw new Error("DATABASE_DISCONNECTED");
+  const { assignmentId, userId, userRole } = params;
+
+  return await db.transaction(async (tx) => {
+    const assignRows = await tx
+      .select()
+      .from(temporaryDutyAssignments)
+      .where(eq(temporaryDutyAssignments.id, assignmentId))
+      .limit(1);
+
+    if (assignRows.length === 0 || !assignRows[0]) {
+      throw new Error("ASSIGNMENT_NOT_FOUND");
+    }
+
+    const assignment = assignRows[0];
+    const oldStatus = assignment.status;
+
+    // RBAC validation:
+    // SUPERVISOR assignment: must be supervisor, admin, or superadmin
+    if (assignment.assignmentType === "SUPERVISOR") {
+      if (userRole !== "supervisor" && userRole !== "admin" && userRole !== "superadmin") {
+        throw new Error("UNAUTHORIZED_DUTY_ACCEPTANCE");
+      }
+    }
+
+    // SENIOR_MANAGEMENT or TWO_PERSON_SENIOR: must be admin or superadmin
+    if (
+      assignment.assignmentType === "SENIOR_MANAGEMENT" ||
+      assignment.assignmentType === "TWO_PERSON_SENIOR"
+    ) {
+      if (userRole !== "admin" && userRole !== "superadmin") {
+        throw new Error("UNAUTHORIZED_SENIOR_MANAGEMENT_REQUIRED");
+      }
+    }
+
+    // Handle single person assignments (Case 1 and Case 2)
+    if (assignment.requiredPersonCount === 1) {
+      await tx
+        .update(temporaryDutyAssignments)
+        .set({
+          primaryUserId: userId,
+          status: "ACCEPTED",
+          acceptedAt: new Date(),
+        })
+        .where(eq(temporaryDutyAssignments.id, assignmentId));
+
+      await tx.insert(temporaryDutyMembers).values({
+        id: `mem_${assignmentId}_${userId}`,
+        assignmentId,
+        userId,
+        role: userRole,
+        sequence: 1,
+        acceptanceStatus: "ACCEPTED",
+        acceptedAt: new Date(),
+      });
+
+      await tx.insert(assignmentAuditLogs).values({
+        id: `aud_${Date.now()}`,
+        assignmentId,
+        action: "DUTY_ACCEPTED",
+        performedBy: userId,
+        oldStatus,
+        newStatus: "ACCEPTED",
+        metadata: { userId, userRole, sequence: 1 },
+      });
+
+      return { success: true, status: "ACCEPTED", primaryUserId: userId };
+    }
+
+    // Handle TWO-PERSON assignment (Case 3)
+    if (assignment.requiredPersonCount === 2) {
+      const existingMembers = await tx
+        .select()
+        .from(temporaryDutyMembers)
+        .where(eq(temporaryDutyMembers.assignmentId, assignmentId));
+
+      if (existingMembers.some((m) => m.userId === userId)) {
+        throw new Error("USER_ALREADY_ACCEPTED_DUTY");
+      }
+
+      if (existingMembers.length === 0) {
+        // First senior user accepted
+        await tx
+          .update(temporaryDutyAssignments)
+          .set({
+            primaryUserId: userId,
+            status: "FIRST_PERSON_ACCEPTED",
+          })
+          .where(eq(temporaryDutyAssignments.id, assignmentId));
+
+        await tx.insert(temporaryDutyMembers).values({
+          id: `mem_${assignmentId}_${userId}`,
+          assignmentId,
+          userId,
+          role: userRole,
+          sequence: 1,
+          acceptanceStatus: "ACCEPTED",
+          acceptedAt: new Date(),
+        });
+
+        await tx.insert(assignmentAuditLogs).values({
+          id: `aud_${Date.now()}`,
+          assignmentId,
+          action: "DUTY_ACCEPTED_FIRST_PERSON",
+          performedBy: userId,
+          oldStatus,
+          newStatus: "FIRST_PERSON_ACCEPTED",
+          metadata: { userId, userRole, sequence: 1 },
+        });
+
+        return { success: true, status: "FIRST_PERSON_ACCEPTED", primaryUserId: userId };
+      }
+
+      // Second senior user accepts
+      const primaryUser = existingMembers[0]?.userId || assignment.primaryUserId;
+      await tx
+        .update(temporaryDutyAssignments)
+        .set({
+          primaryUserId: primaryUser,
+          secondaryUserId: userId,
+          status: "ACCEPTED",
+          acceptedAt: new Date(),
+        })
+        .where(eq(temporaryDutyAssignments.id, assignmentId));
+
+      await tx.insert(temporaryDutyMembers).values({
+        id: `mem_${assignmentId}_${userId}`,
+        assignmentId,
+        userId,
+        role: userRole,
+        sequence: 2,
+        acceptanceStatus: "ACCEPTED",
+        acceptedAt: new Date(),
+      });
+
+      await tx.insert(assignmentAuditLogs).values({
+        id: `aud_${Date.now()}`,
+        assignmentId,
+        action: "DUTY_ACCEPTED_SECOND_PERSON",
+        performedBy: userId,
+        oldStatus: "FIRST_PERSON_ACCEPTED",
+        newStatus: "ACCEPTED",
+        metadata: { primaryUserId: primaryUser, secondaryUserId: userId, sequence: 2 },
+      });
+
+      return {
+        success: true,
+        status: "ACCEPTED",
+        primaryUserId: primaryUser,
+        secondaryUserId: userId,
+      };
+    }
+
+    return { success: false };
+  });
+};
+
+/**
+ * Allocate stock directly to temporary duty holder using existing transaction-safe stock movements
+ */
+export const allocateTemporaryDutyStockService = async (params: {
+  assignmentId: string;
+  userId: string;
+  businessDate: string;
+  items: { productId: string; qty: number }[];
+}) => {
+  if (!db) throw new Error("DATABASE_DISCONNECTED");
+  const { assignmentId, userId, businessDate, items } = params;
+
+  return await db.transaction(async (tx) => {
+    // 1. Verify assignment exists and is accepted/in progress
+    const assignRows = await tx
+      .select()
+      .from(temporaryDutyAssignments)
+      .where(eq(temporaryDutyAssignments.id, assignmentId))
+      .limit(1);
+
+    if (assignRows.length === 0 || !assignRows[0]) {
+      throw new Error("ASSIGNMENT_NOT_FOUND");
+    }
+
+    const assignment = assignRows[0];
+    if (
+      assignment.status !== "ACCEPTED" &&
+      assignment.status !== "IN_PROGRESS" &&
+      assignment.status !== "ASSIGNED"
+    ) {
+      throw new Error("DUTY_NOT_IN_ACCEPTABLE_STATE");
+    }
+
+    // 2. Validate warehouse stock availability (NO negative stock allowed)
+    for (const it of items) {
+      const movements = await tx
+        .select({ qty: sql<number>`sum(quantity)` })
+        .from(stockMovements)
+        .where(eq(stockMovements.productId, it.productId));
+
+      const availableGodownQty = Number(movements[0]?.qty || 0);
+      if (availableGodownQty < it.qty) {
+        throw new Error(`INSUFFICIENT_STOCK_FOR_PRODUCT_${it.productId}`);
+      }
+    }
+
+    // 3. Create allocation record for temporary responsible user
+    const allocationId = `alc_duty_${Date.now()}`;
+    await tx.insert(allocations).values({
+      id: allocationId,
+      date: new Date(businessDate),
+      salesmanId: userId,
+    });
+
+    for (const it of items) {
+      await tx.insert(allocationItems).values({
+        id: `ali_${allocationId}_${it.productId}`,
+        allocationId,
+        productId: it.productId,
+        qty: it.qty,
+      });
+
+      // Deduct from godown
+      await tx.insert(stockMovements).values({
+        id: `stk_godown_deduct_${allocationId}_${it.productId}`,
+        productId: it.productId,
+        quantity: -it.qty,
+        movementType: "SALESMAN_ALLOCATION",
+        sourceType: "allocations",
+        sourceId: allocationId,
+        fromLocation: "godown",
+        toLocation: `salesman_${userId}`,
+        userId,
+      });
+
+      // Add to temporary responsible staff stock
+      await tx.insert(stockMovements).values({
+        id: `stk_user_add_${allocationId}_${it.productId}`,
+        productId: it.productId,
+        quantity: it.qty,
+        movementType: "SALESMAN_ALLOCATION",
+        sourceType: "allocations",
+        sourceId: allocationId,
+        fromLocation: "godown",
+        toLocation: `salesman_${userId}`,
+        userId,
+      });
+
+      // Update salesmanStock table for this user
+      const current = await tx
+        .select()
+        .from(salesmanStock)
+        .where(and(eq(salesmanStock.salesmanId, userId), eq(salesmanStock.productId, it.productId)))
+        .limit(1);
+
+      if (current.length > 0 && current[0]) {
+        await tx
+          .update(salesmanStock)
+          .set({ quantity: current[0].quantity + it.qty })
+          .where(and(eq(salesmanStock.salesmanId, userId), eq(salesmanStock.productId, it.productId)));
+      } else {
+        await tx.insert(salesmanStock).values({
+          id: `smstk_${userId}_${it.productId}`,
+          salesmanId: userId,
+          productId: it.productId,
+          quantity: it.qty,
+        });
+      }
+    }
+
+    // 4. Link allocation to temporary duty assignment
+    await tx.insert(assignmentStockAllocations).values({
+      id: `asa_${allocationId}`,
+      assignmentId,
+      allocationId,
+    });
+
+    // 5. Advance duty assignment to IN_PROGRESS
+    await tx
+      .update(temporaryDutyAssignments)
+      .set({ status: "IN_PROGRESS" })
+      .where(eq(temporaryDutyAssignments.id, assignmentId));
+
+    // 6. Record audit log
+    await tx.insert(assignmentAuditLogs).values({
+      id: `aud_${allocationId}`,
+      assignmentId,
+      action: "STOCK_ALLOCATED",
+      performedBy: userId,
+      oldStatus: assignment.status,
+      newStatus: "IN_PROGRESS",
+      metadata: { allocationId, itemsCount: items.length },
+    });
+
+    return { success: true, allocationId, status: "IN_PROGRESS" };
+  });
+};
+
+/**
+ * Fetch full duty dashboard state for a business date
+ */
+export const getDailyDutyStateService = async (businessDate: string) => {
+  if (!db) {
+    return {
+      availability: [],
+      assignment: null,
+      members: [],
+      auditLogs: [],
+    };
+  }
+
+  const availability = await db
+    .select()
+    .from(dailyStaffAvailability)
+    .where(eq(dailyStaffAvailability.businessDate, new Date(businessDate)));
+
+  const assignmentRows = await db
+    .select()
+    .from(temporaryDutyAssignments)
+    .where(eq(temporaryDutyAssignments.businessDate, new Date(businessDate)))
+    .limit(1);
+
+  const assignment = assignmentRows[0] || null;
+
+  let members: any[] = [];
+  let auditLogsList: any[] = [];
+
+  if (assignment) {
+    members = await db
+      .select()
+      .from(temporaryDutyMembers)
+      .where(eq(temporaryDutyMembers.assignmentId, assignment.id));
+
+    auditLogsList = await db
+      .select()
+      .from(assignmentAuditLogs)
+      .where(eq(assignmentAuditLogs.assignmentId, assignment.id))
+      .orderBy(desc(assignmentAuditLogs.createdAt));
+  }
+
+  return {
+    availability: availability.map((a) => ({
+      id: a.id,
+      businessDate: new Date(a.businessDate).toISOString().slice(0, 10),
+      userId: a.userId,
+      role: a.role,
+      attendanceStatus: a.attendanceStatus,
+      leaveStatus: a.leaveStatus,
+      isAvailable: Boolean(a.isAvailable),
+      reason: a.reason || undefined,
+    })),
+    assignment: assignment
+      ? {
+          id: assignment.id,
+          businessDate: new Date(assignment.businessDate).toISOString().slice(0, 10),
+          assignmentType: assignment.assignmentType,
+          requiredPersonCount: assignment.requiredPersonCount,
+          status: assignment.status,
+          primaryUserId: assignment.primaryUserId || undefined,
+          secondaryUserId: assignment.secondaryUserId || undefined,
+          absentStaffCount: assignment.absentStaffCount,
+          absentStaffIds: assignment.absentStaffIds as string[] | undefined,
+          affectedRoutes: assignment.affectedRoutes as string[] | undefined,
+          reason: assignment.reason || undefined,
+          createdAt: assignment.createdAt ? new Date(assignment.createdAt).toISOString() : undefined,
+          acceptedAt: assignment.acceptedAt ? new Date(assignment.acceptedAt).toISOString() : undefined,
+          completedAt: assignment.completedAt ? new Date(assignment.completedAt).toISOString() : undefined,
+        }
+      : null,
+    members: members.map((m) => ({
+      id: m.id,
+      assignmentId: m.assignmentId,
+      userId: m.userId,
+      role: m.role,
+      sequence: m.sequence,
+      acceptanceStatus: m.acceptanceStatus,
+      acceptedAt: m.acceptedAt ? new Date(m.acceptedAt).toISOString() : undefined,
+    })),
+    auditLogs: auditLogsList.map((al) => ({
+      id: al.id,
+      assignmentId: al.assignmentId,
+      action: al.action,
+      performedBy: al.performedBy,
+      oldStatus: al.oldStatus || undefined,
+      newStatus: al.newStatus || undefined,
+      metadata: al.metadata,
+      createdAt: al.createdAt ? new Date(al.createdAt).toISOString() : undefined,
+    })),
+  };
+};
+
+/**
+ * Complete day closing for temporary duty assignment
+ */
+export const completeTemporaryDutyClosingService = async (params: {
+  assignmentId: string;
+  userId: string;
+}) => {
+  if (!db) throw new Error("DATABASE_DISCONNECTED");
+  const { assignmentId, userId } = params;
+
+  return await db.transaction(async (tx) => {
+    const current = await tx
+      .select()
+      .from(temporaryDutyAssignments)
+      .where(eq(temporaryDutyAssignments.id, assignmentId))
+      .limit(1);
+
+    if (current.length === 0 || !current[0]) {
+      throw new Error("ASSIGNMENT_NOT_FOUND");
+    }
+
+    await tx
+      .update(temporaryDutyAssignments)
+      .set({
+        status: "COMPLETED",
+        completedAt: new Date(),
+      })
+      .where(eq(temporaryDutyAssignments.id, assignmentId));
+
+    await tx.insert(assignmentAuditLogs).values({
+      id: `aud_comp_${Date.now()}`,
+      assignmentId,
+      action: "DUTY_COMPLETED",
+      performedBy: userId,
+      oldStatus: current[0].status,
+      newStatus: "COMPLETED",
+      metadata: { closedBy: userId },
+    });
+
+    return { success: true, status: "COMPLETED" };
+  });
+};
+
+// --- TanStack Server Functions for Duty System ---
+export const getDailyDutyState = createServerFn({ method: "POST" })
+  .validator((d: { businessDate: string }) => d)
+  .handler(async ({ data }) => {
+    return await getDailyDutyStateService(data.businessDate);
+  });
+
+export const updateStaffAvailability = createServerFn({ method: "POST" })
+  .validator((d: Parameters<typeof updateStaffAvailabilityService>[0]) => d)
+  .handler(async ({ data }) => {
+    return await updateStaffAvailabilityService(data);
+  });
+
+export const acceptTemporaryDuty = createServerFn({ method: "POST" })
+  .validator((d: Parameters<typeof acceptTemporaryDutyService>[0]) => d)
+  .handler(async ({ data }) => {
+    return await acceptTemporaryDutyService(data);
+  });
+
+export const allocateTemporaryDutyStock = createServerFn({ method: "POST" })
+  .validator((d: Parameters<typeof allocateTemporaryDutyStockService>[0]) => d)
+  .handler(async ({ data }) => {
+    return await allocateTemporaryDutyStockService(data);
+  });
+
+export const completeTemporaryDutyClosing = createServerFn({ method: "POST" })
+  .validator((d: Parameters<typeof completeTemporaryDutyClosingService>[0]) => d)
+  .handler(async ({ data }) => {
+    return await completeTemporaryDutyClosingService(data);
+  });
+
 
 

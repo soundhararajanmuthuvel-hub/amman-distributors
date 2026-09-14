@@ -17,6 +17,7 @@ import { Route as AdminAllocateRouteImport } from './routes/admin.allocate'
 import { Route as AdminAttendanceRouteImport } from './routes/admin.attendance'
 import { Route as AdminClosingRouteImport } from './routes/admin.closing'
 import { Route as AdminCustomersRouteImport } from './routes/admin.customers'
+import { Route as AdminDutyRouteImport } from './routes/admin.duty'
 import { Route as AdminMoreRouteImport } from './routes/admin.more'
 import { Route as AdminNewsaleRouteImport } from './routes/admin.newsale'
 import { Route as AdminProductsRouteImport } from './routes/admin.products'
@@ -74,6 +75,11 @@ const AdminClosingRoute = AdminClosingRouteImport.update({
 const AdminCustomersRoute = AdminCustomersRouteImport.update({
   id: '/customers',
   path: '/customers',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminDutyRoute = AdminDutyRouteImport.update({
+  id: '/duty',
+  path: '/duty',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminMoreRoute = AdminMoreRouteImport.update({
@@ -175,6 +181,7 @@ export interface FileRoutesByFullPath {
   '/admin/attendance': typeof AdminAttendanceRoute
   '/admin/closing': typeof AdminClosingRoute
   '/admin/customers': typeof AdminCustomersRoute
+  '/admin/duty': typeof AdminDutyRoute
   '/admin/more': typeof AdminMoreRoute
   '/admin/newsale': typeof AdminNewsaleRoute
   '/admin/products': typeof AdminProductsRoute
@@ -201,6 +208,7 @@ export interface FileRoutesByTo {
   '/admin/attendance': typeof AdminAttendanceRoute
   '/admin/closing': typeof AdminClosingRoute
   '/admin/customers': typeof AdminCustomersRoute
+  '/admin/duty': typeof AdminDutyRoute
   '/admin/more': typeof AdminMoreRoute
   '/admin/newsale': typeof AdminNewsaleRoute
   '/admin/products': typeof AdminProductsRoute
@@ -230,6 +238,7 @@ export interface FileRoutesById {
   '/admin/attendance': typeof AdminAttendanceRoute
   '/admin/closing': typeof AdminClosingRoute
   '/admin/customers': typeof AdminCustomersRoute
+  '/admin/duty': typeof AdminDutyRoute
   '/admin/more': typeof AdminMoreRoute
   '/admin/newsale': typeof AdminNewsaleRoute
   '/admin/products': typeof AdminProductsRoute
@@ -260,6 +269,7 @@ export interface FileRouteTypes {
     | '/admin/attendance'
     | '/admin/closing'
     | '/admin/customers'
+    | '/admin/duty'
     | '/admin/more'
     | '/admin/newsale'
     | '/admin/products'
@@ -286,6 +296,7 @@ export interface FileRouteTypes {
     | '/admin/attendance'
     | '/admin/closing'
     | '/admin/customers'
+    | '/admin/duty'
     | '/admin/more'
     | '/admin/newsale'
     | '/admin/products'
@@ -314,6 +325,7 @@ export interface FileRouteTypes {
     | '/admin/attendance'
     | '/admin/closing'
     | '/admin/customers'
+    | '/admin/duty'
     | '/admin/more'
     | '/admin/newsale'
     | '/admin/products'
@@ -397,6 +409,13 @@ declare module '@tanstack/react-router' {
       path: '/customers'
       fullPath: '/admin/customers'
       preLoaderRoute: typeof AdminCustomersRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/duty': {
+      id: '/admin/duty'
+      path: '/duty'
+      fullPath: '/admin/duty'
+      preLoaderRoute: typeof AdminDutyRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/more': {
@@ -533,6 +552,7 @@ interface AdminRouteChildren {
   AdminAttendanceRoute: typeof AdminAttendanceRoute
   AdminClosingRoute: typeof AdminClosingRoute
   AdminCustomersRoute: typeof AdminCustomersRoute
+  AdminDutyRoute: typeof AdminDutyRoute
   AdminMoreRoute: typeof AdminMoreRoute
   AdminNewsaleRoute: typeof AdminNewsaleRoute
   AdminProductsRoute: typeof AdminProductsRoute
@@ -554,6 +574,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminAttendanceRoute: AdminAttendanceRoute,
   AdminClosingRoute: AdminClosingRoute,
   AdminCustomersRoute: AdminCustomersRoute,
+  AdminDutyRoute: AdminDutyRoute,
   AdminMoreRoute: AdminMoreRoute,
   AdminNewsaleRoute: AdminNewsaleRoute,
   AdminProductsRoute: AdminProductsRoute,

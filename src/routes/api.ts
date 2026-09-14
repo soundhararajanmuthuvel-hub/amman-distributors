@@ -24,7 +24,14 @@ import {
   postApiAttendance,
   postApiClosing,
   postApiUser,
+  getApiDutyState,
+  postApiDutyEvaluate,
+  postApiDutyUpdateAvailability,
+  postApiDutyAccept,
+  postApiDutyAllocateStock,
+  postApiDutyClosing,
 } from "../server/api-controllers";
+
 
 // Custom helper to normalize return objects into standard Response objects
 async function toJsonResponse(promise: Promise<any>): Promise<Response> {
@@ -58,6 +65,7 @@ export const APIRoute = createFileRoute("/api" as any)({
         if (path.endsWith("/purchases")) return await toJsonResponse(getApiPurchases(fakeEvent));
         if (path.endsWith("/allocations")) return await toJsonResponse(getApiAllocations(fakeEvent));
         if (path.endsWith("/attendance")) return await toJsonResponse(getApiAttendance(fakeEvent));
+        if (path.endsWith("/duty-state")) return await toJsonResponse(getApiDutyState(fakeEvent));
 
         return new Response(JSON.stringify({ error: "API_ROUTE_NOT_FOUND" }), { status: 404 });
       },
@@ -68,7 +76,14 @@ export const APIRoute = createFileRoute("/api" as any)({
         // Direct mapping to POST controller event handlers
         const fakeEvent = { web: { request } };
         
+        if (path.endsWith("/duty/evaluate")) return await toJsonResponse(postApiDutyEvaluate(fakeEvent as any));
+        if (path.endsWith("/duty/update-availability")) return await toJsonResponse(postApiDutyUpdateAvailability(fakeEvent as any));
+        if (path.endsWith("/duty/accept")) return await toJsonResponse(postApiDutyAccept(fakeEvent as any));
+        if (path.endsWith("/duty/allocate-stock")) return await toJsonResponse(postApiDutyAllocateStock(fakeEvent as any));
+        if (path.endsWith("/duty/closing")) return await toJsonResponse(postApiDutyClosing(fakeEvent as any));
+
         if (path.endsWith("/sale")) return await toJsonResponse(postApiSale(fakeEvent as any));
+
         if (path.endsWith("/allocation")) return await toJsonResponse(postApiAllocation(fakeEvent as any));
         if (path.endsWith("/purchase")) return await toJsonResponse(postApiPurchase(fakeEvent as any));
         if (path.endsWith("/return")) return await toJsonResponse(postApiReturn(fakeEvent as any));

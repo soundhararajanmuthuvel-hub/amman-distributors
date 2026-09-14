@@ -120,6 +120,100 @@ function AdminHome() {
         </div>
       </Card>
 
+      {/* Today's Staff Availability & Backup Level Card */}
+      {(() => {
+        const duty = state.activeDutyAssignment;
+        const totalSalesmen = state.salesmen.length || 2;
+        const absentSalesmen = (state.staffAvailability || []).filter(
+          (s) => s.role === "salesman" && (!s.isAvailable || s.attendanceStatus === "absent" || s.leaveStatus === "leave_approved")
+        );
+        const availSalesmenCount = Math.max(0, totalSalesmen - absentSalesmen.length);
+
+        const supervisorAvail = (state.staffAvailability || []).find((s) => s.role === "supervisor");
+        const isSupUnavailable = supervisorAvail ? (!supervisorAvail.isAvailable || supervisorAvail.attendanceStatus === "absent" || supervisorAvail.leaveStatus === "leave_approved") : false;
+
+        const unavailableCount = absentSalesmen.length + (isSupUnavailable ? 1 : 0);
+
+        let backupText = "None (Normal Staffing)";
+        let statusBadge = "Normal";
+        let cardBorder = "border-success/30 bg-success/5";
+        let pillTone: "success" | "warning" | "danger" | "info" = "success";
+
+        if (unavailableCount === 1) {
+          cardBorder = "border-warning/40 bg-warning/5";
+          pillTone = "warning";
+          if (isSupUnavailable) {
+            backupText = "Senior Management Backup";
+            statusBadge = "Pending Acceptance";
+          } else {
+            backupText = "Supervisor Stock Supply & Route";
+            statusBadge = duty?.status === "ACCEPTED" ? "Supervisor Accepted" : "Supervisor Assigned";
+          }
+        } else if (unavailableCount === 2) {
+          cardBorder = "border-orange-500/40 bg-orange-500/5";
+          pillTone = "warning";
+          backupText = "Senior Management Backup";
+          statusBadge = duty?.status === "ACCEPTED" ? "Duty Accepted" : "Pending Acceptance";
+        } else if (unavailableCount >= 3) {
+          cardBorder = "border-danger/40 bg-danger/5";
+          pillTone = "danger";
+          backupText = "2 Senior Managers Required";
+          statusBadge =
+            duty?.status === "ACCEPTED"
+              ? "Dual Duty Accepted"
+              : duty?.status === "FIRST_PERSON_ACCEPTED"
+              ? "Waiting for 2nd Acceptance"
+              : "Waiting for 2 Acceptances";
+        }
+
+        return (
+          <Card className={`border ${cardBorder} p-4 transition`}>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-black uppercase tracking-wider text-muted-foreground">
+                    Today's Staff Availability
+                  </span>
+                  <Pill tone={pillTone}>{statusBadge}</Pill>
+                </div>
+                <p className="text-base font-bold text-foreground">
+                  {unavailableCount === 0
+                    ? "Normal Staffing — All routes operational"
+                    : unavailableCount === 1
+                    ? "1 Operational Staff Unavailable — Backup Active"
+                    : unavailableCount === 2
+                    ? "2 Operational Staff Unavailable — Senior Backup Required"
+                    : "Critical Staffing Level — Two Senior Managers Required"}
+                </p>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground pt-1">
+                  <span>
+                    Salesmen: <strong className="text-foreground">{availSalesmenCount} / {totalSalesmen}</strong> Available
+                  </span>
+                  <span>
+                    Supervisor: <strong className="text-foreground">{isSupUnavailable ? "Leave / Absent" : "Available"}</strong>
+                  </span>
+                  <span>
+                    Unavailable: <strong className="text-foreground">{unavailableCount}</strong>
+                  </span>
+                  <span>
+                    Backup: <strong className="text-foreground">{backupText}</strong>
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Link to="/admin/duty">
+                  <Btn size="sm" variant={unavailableCount > 0 ? "primary" : "outline"} className="gap-1.5 whitespace-nowrap">
+                    Manage Duty & Leave <ChevronRight className="size-4" />
+                  </Btn>
+                </Link>
+              </div>
+            </div>
+          </Card>
+        );
+      })()}
+
+
       {/* Cash Flow & Financial Health Overview */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Card className="border-primary/20 bg-primary/5 p-4">

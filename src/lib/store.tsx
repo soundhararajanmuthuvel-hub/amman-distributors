@@ -86,7 +86,31 @@ interface Ctx {
   upsertUser: (u: User) => Promise<void>;
   deleteUser: (id: string) => Promise<void>;
   syncWithServer: () => Promise<void>;
+  evaluateDailyDuty: (date?: string) => Promise<void>;
+  updateStaffAvailability: (params: {
+    userId: string;
+    date?: string;
+    attendanceStatus: "present" | "absent" | "leave" | "half_day" | "pending_leave";
+    leaveStatus: "available" | "leave_requested" | "leave_approved" | "absent";
+    reason?: string;
+  }) => Promise<void>;
+  acceptTemporaryDuty: (params: {
+    assignmentId: string;
+    userId: string;
+    userRole: string;
+  }) => Promise<void>;
+  allocateDutyStock: (params: {
+    assignmentId: string;
+    userId: string;
+    date: string;
+    items: { productId: string; qty: number }[];
+  }) => Promise<void>;
+  completeDutyClosing: (params: {
+    assignmentId: string;
+    userId: string;
+  }) => Promise<void>;
 }
+
 
 const StoreContext = createContext<Ctx | null>(null);
 
@@ -113,6 +137,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const resPurchases = await fetch(getApiUrl("/api/purchases")).then((r) => r.json());
       const resAllocations = await fetch(getApiUrl("/api/allocations")).then((r) => r.json());
       const resAttendance = await fetch(getApiUrl("/api/attendance")).then((r) => r.json());
+      const resDuty = await fetch(getApiUrl(`/api/duty-state?date=${state.today}`)).then((r) => r.json()).catch(() => null);
 
       setState((s) => ({
         ...s,
@@ -126,7 +151,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         purchases: Array.isArray(resPurchases) && resPurchases.length ? resPurchases : s.purchases,
         allocations: Array.isArray(resAllocations) && resAllocations.length ? resAllocations : s.allocations,
         attendance: Array.isArray(resAttendance) && resAttendance.length ? resAttendance : s.attendance,
+        staffAvailability: resDuty?.availability?.length ? resDuty.availability : s.staffAvailability,
+        activeDutyAssignment: resDuty?.assignment ? resDuty.assignment : s.activeDutyAssignment,
+        dutyMembers: resDuty?.members?.length ? resDuty.members : s.dutyMembers,
+        dutyAuditLogs: resDuty?.auditLogs?.length ? resDuty.auditLogs : s.dutyAuditLogs,
       }));
+
     } catch (e) {
       console.warn("Failed to synchronize with MySQL server, using local store:", e);
     }
@@ -544,9 +574,79 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           users: s.users.filter((u) => u.id !== id),
         }));
       },
+      evaluateDailyDuty: async (date) => {
+        const d = date || state.today;
+        try {
+          await fetch(getApiUrl("/api/duty/evaluate"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ date: d, userId: state.session?.salesmanId || "admin" }),
+          });
+          await syncWithServer();
+        } catch (e) {
+          console.warn("evaluateDailyDuty failed:", e);
+        }
+      },
+      updateStaffAvailability: async (params) => {
+        const d = params.date || state.today;
+        try {
+          await fetch(getApiUrl("/api/duty/update-availability"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              userId: params.userId,
+              date: d,
+              attendanceStatus: params.attendanceStatus,
+              leaveStatus: params.leaveStatus,
+              reason: params.reason,
+              performedBy: state.session?.salesmanId || "admin",
+            }),
+          });
+          await syncWithServer();
+        } catch (e) {
+          console.warn("updateStaffAvailability failed:", e);
+        }
+      },
+      acceptTemporaryDuty: async (params) => {
+        try {
+          await fetch(getApiUrl("/api/duty/accept"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(params),
+          });
+          await syncWithServer();
+        } catch (e) {
+          console.warn("acceptTemporaryDuty failed:", e);
+        }
+      },
+      allocateDutyStock: async (params) => {
+        try {
+          await fetch(getApiUrl("/api/duty/allocate-stock"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(params),
+          });
+          await syncWithServer();
+        } catch (e) {
+          console.warn("allocateDutyStock failed:", e);
+        }
+      },
+      completeDutyClosing: async (params) => {
+        try {
+          await fetch(getApiUrl("/api/duty/closing"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(params),
+          });
+          await syncWithServer();
+        } catch (e) {
+          console.warn("completeDutyClosing failed:", e);
+        }
+      },
       syncWithServer,
     };
   }, [state, set, syncWithServer, getApiUrl]);
+
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

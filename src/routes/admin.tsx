@@ -49,7 +49,12 @@ function AdminLayout() {
       t: t.staffAttendance,
       s: lang === "ta" ? "பணியாளர்கள் வருகை பதிவு பதிவேடு" : "Staff attendance registers",
     },
+    "/admin/duty": {
+      t: t.dutyManagement,
+      s: lang === "ta" ? "விடுப்பு சார் தானியங்கி சரக்கு வழங்கல் & உயர்நிலை ஒதுக்கீடு" : "Absence-based stock supply & escalation",
+    },
     "/admin/more": {
+
       t: t.navMore,
       s: lang === "ta" ? "நிர்வாகம் & அமைப்புகள்" : "Management & settings",
     },

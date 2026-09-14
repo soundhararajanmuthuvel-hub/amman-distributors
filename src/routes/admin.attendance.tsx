@@ -8,8 +8,9 @@ import { toast } from "sonner";
 export const Route = createFileRoute("/admin/attendance")({ component: AttendanceLogView });
 
 export function AttendanceLogView() {
-  const { state, set, markAttendance, closeDay } = useStore();
+  const { state, set, markAttendance, closeDay, updateStaffAvailability } = useStore();
   const [tab, setTab] = useState<"all" | "management" | "salesmen">("all");
+
   const [addModal, setAddModal] = useState(false);
   const [selectedUser, setSelectedUser] = useState("admin");
   const [punchTime, setPunchTime] = useState(new Date().toTimeString().slice(0, 5));
@@ -40,7 +41,7 @@ export function AttendanceLogView() {
   const presentCount = logs.filter((l) => l.date === state.today && l.status === "present").length;
   const closedCount = logs.filter((l) => l.date === state.today && l.status === "closed").length;
 
-  const handleManualPunch = () => {
+  const handleManualPunch = async () => {
     const user = staffList.find((u) => u.id === selectedUser);
     const existing = state.attendance.find((a) => (a.userId === selectedUser || a.salesmanId === selectedUser) && a.date === state.today);
 
@@ -63,6 +64,14 @@ export function AttendanceLogView() {
           },
         ],
       }));
+      // Mark as available present in availability evaluation
+      await updateStaffAvailability({
+        userId: selectedUser,
+        date: state.today,
+        attendanceStatus: "present",
+        leaveStatus: "available",
+      });
+
       toast.success(`Logged check-in for ${user?.name || selectedUser}`);
     } else {
       set((s) => ({
@@ -77,6 +86,7 @@ export function AttendanceLogView() {
     }
     setAddModal(false);
   };
+
 
   return (
     <div className="space-y-4">

@@ -25,7 +25,14 @@ import {
   addPurchaseService,
   addReturnService,
   getCustomerDashboardService,
+  getDailyDutyStateService,
+  evaluateStaffAvailabilityService,
+  updateStaffAvailabilityService,
+  acceptTemporaryDutyService,
+  allocateTemporaryDutyStockService,
+  completeTemporaryDutyClosingService,
 } from "./db-services";
+
 
 /**
  * REST Endpoint controllers representing centralized backend APIs
@@ -155,9 +162,80 @@ export const postApiUser = eventHandler(async (event) => {
   return await createUserService(body.id, body.name, body.phone, body.email, body.role);
 });
 
-export const getApiCustomerDashboard = eventHandler(async (event) => {
-  const customerId = event.context.params?.["id"] || "";
-  return await getCustomerDashboardService(customerId);
+export const getApiDutyState = eventHandler(async (event) => {
+  const reqUrl =
+    (event as any).web?.request?.url ||
+    (event as any).node?.req?.url ||
+    "http://localhost/api/duty-state";
+  const url = new URL(reqUrl, "http://localhost");
+  const date = url.searchParams.get("date") || new Date().toISOString().slice(0, 10);
+  return await getDailyDutyStateService(date);
+});
+
+export const postApiDutyEvaluate = eventHandler(async (event) => {
+  const body = (await readBody(event)) as { date: string; userId?: string };
+  return await evaluateStaffAvailabilityService(
+    body.date || new Date().toISOString().slice(0, 10),
+    body.userId || "system"
+  );
+});
+
+export const postApiDutyUpdateAvailability = eventHandler(async (event) => {
+  const body = (await readBody(event)) as {
+    userId: string;
+    date: string;
+    attendanceStatus: any;
+    leaveStatus: any;
+    reason?: string;
+    performedBy?: string;
+  };
+  return await updateStaffAvailabilityService({
+    userId: body.userId,
+    businessDate: body.date || new Date().toISOString().slice(0, 10),
+    attendanceStatus: body.attendanceStatus,
+    leaveStatus: body.leaveStatus,
+    reason: body.reason,
+    performedBy: body.performedBy || body.userId || "admin",
+  });
+});
+
+export const postApiDutyAccept = eventHandler(async (event) => {
+  const body = (await readBody(event)) as {
+    assignmentId: string;
+    userId: string;
+    userRole: string;
+  };
+  return await acceptTemporaryDutyService({
+    assignmentId: body.assignmentId,
+    userId: body.userId,
+    userRole: body.userRole,
+  });
+});
+
+export const postApiDutyAllocateStock = eventHandler(async (event) => {
+  const body = (await readBody(event)) as {
+    assignmentId: string;
+    userId: string;
+    date: string;
+    items: { productId: string; qty: number }[];
+  };
+  return await allocateTemporaryDutyStockService({
+    assignmentId: body.assignmentId,
+    userId: body.userId,
+    businessDate: body.date || new Date().toISOString().slice(0, 10),
+    items: body.items,
+  });
+});
+
+export const postApiDutyClosing = eventHandler(async (event) => {
+  const body = (await readBody(event)) as {
+    assignmentId: string;
+    userId: string;
+  };
+  return await completeTemporaryDutyClosingService({
+    assignmentId: body.assignmentId,
+    userId: body.userId,
+  });
 });
 
 // Helper function to read request JSON body cleanly inside Nitro event handlers
@@ -168,3 +246,4 @@ async function readBody(event: any): Promise<any> {
   const webReq = toRequest(event);
   return await webReq.json();
 }
+

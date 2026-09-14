@@ -302,6 +302,77 @@ async function runMigration() {
       old_data JSON,
       new_data JSON,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB;`,
+
+    // 23. Daily Staff Availability
+    `CREATE TABLE IF NOT EXISTS daily_staff_availability (
+      id VARCHAR(50) PRIMARY KEY,
+      business_date DATE NOT NULL,
+      user_id VARCHAR(50) NOT NULL,
+      role VARCHAR(50) NOT NULL,
+      attendance_status VARCHAR(50) NOT NULL DEFAULT 'present',
+      leave_status VARCHAR(50) NOT NULL DEFAULT 'available',
+      is_available BOOLEAN NOT NULL DEFAULT true,
+      reason VARCHAR(255),
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      INDEX idx_staff_avail_date (business_date),
+      INDEX idx_staff_avail_user (user_id)
+    ) ENGINE=InnoDB;`,
+
+    // 24. Temporary Duty Assignments
+    `CREATE TABLE IF NOT EXISTS temporary_duty_assignments (
+      id VARCHAR(50) PRIMARY KEY,
+      business_date DATE NOT NULL,
+      assignment_type VARCHAR(50) NOT NULL,
+      required_person_count INT NOT NULL DEFAULT 1,
+      status VARCHAR(50) NOT NULL DEFAULT 'NOT_REQUIRED',
+      primary_user_id VARCHAR(50),
+      secondary_user_id VARCHAR(50),
+      absent_staff_count INT NOT NULL DEFAULT 0,
+      absent_staff_ids JSON,
+      affected_routes JSON,
+      reason VARCHAR(255),
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      accepted_at TIMESTAMP NULL,
+      completed_at TIMESTAMP NULL,
+      INDEX idx_duty_date (business_date),
+      INDEX idx_duty_status (status)
+    ) ENGINE=InnoDB;`,
+
+    // 25. Temporary Duty Members
+    `CREATE TABLE IF NOT EXISTS temporary_duty_members (
+      id VARCHAR(50) PRIMARY KEY,
+      assignment_id VARCHAR(50) NOT NULL,
+      user_id VARCHAR(50) NOT NULL,
+      role VARCHAR(50) NOT NULL,
+      sequence INT NOT NULL DEFAULT 1,
+      acceptance_status VARCHAR(50) NOT NULL DEFAULT 'PENDING',
+      accepted_at TIMESTAMP NULL,
+      INDEX idx_duty_member_assignment (assignment_id),
+      INDEX idx_duty_member_user (user_id)
+    ) ENGINE=InnoDB;`,
+
+    // 26. Assignment Stock Allocations
+    `CREATE TABLE IF NOT EXISTS assignment_stock_allocations (
+      id VARCHAR(50) PRIMARY KEY,
+      assignment_id VARCHAR(50) NOT NULL,
+      allocation_id VARCHAR(50) NOT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_assign_alloc_assign (assignment_id)
+    ) ENGINE=InnoDB;`,
+
+    // 27. Assignment Audit Logs
+    `CREATE TABLE IF NOT EXISTS assignment_audit_logs (
+      id VARCHAR(50) PRIMARY KEY,
+      assignment_id VARCHAR(50) NOT NULL,
+      action VARCHAR(100) NOT NULL,
+      performed_by VARCHAR(50) NOT NULL,
+      old_status VARCHAR(50),
+      new_status VARCHAR(50),
+      metadata JSON,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_audit_assign (assignment_id)
     ) ENGINE=InnoDB;`
   ];
 
@@ -309,7 +380,7 @@ async function runMigration() {
     for (const q of tableQueries) {
       await poolConnection.query(q);
     }
-    console.log("✔ All 22 Aiven MySQL tables verified and synchronized successfully.");
+    console.log("✔ All 27 Aiven MySQL tables verified and synchronized successfully.");
   } catch (err) {
     console.error("❌ Migration failed:", err);
     process.exit(1);

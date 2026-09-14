@@ -323,3 +323,67 @@ export const auditLogs = mysqlTable("audit_logs", {
   newData: json("new_data"),
   createdAt: timestamp("created_at").defaultNow(),
 });
+
+// 23. Daily Staff Availability Table
+export const dailyStaffAvailability = mysqlTable("daily_staff_availability", {
+  id: varchar("id", { length: 50 }).primaryKey(),
+  businessDate: date("business_date").notNull(),
+  userId: varchar("user_id", { length: 50 }).notNull(),
+  role: varchar("role", { length: 50 }).notNull(),
+  attendanceStatus: varchar("attendance_status", { length: 50 }).notNull().default("present"), // present, absent, leave, half_day, pending_leave
+  leaveStatus: varchar("leave_status", { length: 50 }).notNull().default("available"), // available, leave_requested, leave_approved, absent
+  isAvailable: boolean("is_available").notNull().default(true),
+  reason: varchar("reason", { length: 255 }),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow(),
+});
+
+// 24. Temporary Duty Assignments Table
+export const temporaryDutyAssignments = mysqlTable("temporary_duty_assignments", {
+  id: varchar("id", { length: 50 }).primaryKey(),
+  businessDate: date("business_date").notNull(),
+  assignmentType: varchar("assignment_type", { length: 50 }).notNull(), // NONE, SUPERVISOR, SENIOR_MANAGEMENT, TWO_PERSON_SENIOR
+  requiredPersonCount: int("required_person_count").notNull().default(1),
+  status: varchar("status", { length: 50 }).notNull().default("NOT_REQUIRED"), // NOT_REQUIRED, PENDING_ASSIGNMENT, ASSIGNED, ACCEPTED, PENDING_TWO_PERSON_ASSIGNMENT, FIRST_PERSON_ACCEPTED, SECOND_PERSON_ACCEPTED, IN_PROGRESS, COMPLETED, CANCELLED
+  primaryUserId: varchar("primary_user_id", { length: 50 }),
+  secondaryUserId: varchar("secondary_user_id", { length: 50 }),
+  absentStaffCount: int("absent_staff_count").notNull().default(0),
+  absentStaffIds: json("absent_staff_ids"),
+  affectedRoutes: json("affected_routes"),
+  reason: varchar("reason", { length: 255 }),
+  createdAt: timestamp("created_at").defaultNow(),
+  acceptedAt: timestamp("accepted_at"),
+  completedAt: timestamp("completed_at"),
+});
+
+// 25. Temporary Duty Members Table
+export const temporaryDutyMembers = mysqlTable("temporary_duty_members", {
+  id: varchar("id", { length: 50 }).primaryKey(),
+  assignmentId: varchar("assignment_id", { length: 50 }).notNull(),
+  userId: varchar("user_id", { length: 50 }).notNull(),
+  role: varchar("role", { length: 50 }).notNull(),
+  sequence: int("sequence").notNull().default(1), // 1 for primary, 2 for secondary
+  acceptanceStatus: varchar("acceptance_status", { length: 50 }).notNull().default("PENDING"), // PENDING, ACCEPTED, REJECTED
+  acceptedAt: timestamp("accepted_at"),
+});
+
+// 26. Assignment Stock Allocations Table
+export const assignmentStockAllocations = mysqlTable("assignment_stock_allocations", {
+  id: varchar("id", { length: 50 }).primaryKey(),
+  assignmentId: varchar("assignment_id", { length: 50 }).notNull(),
+  allocationId: varchar("allocation_id", { length: 50 }).notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// 27. Assignment Audit Logs Table
+export const assignmentAuditLogs = mysqlTable("assignment_audit_logs", {
+  id: varchar("id", { length: 50 }).primaryKey(),
+  assignmentId: varchar("assignment_id", { length: 50 }).notNull(),
+  action: varchar("action", { length: 100 }).notNull(), // LEAVE_APPROVED, ASSIGNMENT_CREATED, ASSIGNMENT_ESCALATED, DUTY_ACCEPTED, STOCK_ALLOCATED, DUTY_COMPLETED, DUTY_CANCELLED
+  performedBy: varchar("performed_by", { length: 50 }).notNull(),
+  oldStatus: varchar("old_status", { length: 50 }),
+  newStatus: varchar("new_status", { length: 50 }),
+  metadata: json("metadata"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+

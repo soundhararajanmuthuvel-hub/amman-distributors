@@ -13,6 +13,7 @@ import {
   Users,
   Languages,
   Route as RouteIcon,
+  ShieldAlert,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useLang } from "@/lib/i18n";
@@ -27,6 +28,7 @@ function AdminMore() {
   const { confirm, confirmNode } = useConfirm();
 
   const links = [
+    { to: "/admin/duty", label: t.dutyManagement, icon: <ShieldAlert className="size-5" /> },
     { to: "/admin/purchase", label: t.purchaseEntry, icon: <PackagePlus className="size-5" /> },
     { to: "/admin/suppliers", label: t.suppliersPayables, icon: <Building2 className="size-5" /> },
     { to: "/admin/users", label: t.usersSuperadmin, icon: <Users className="size-5" /> },
@@ -38,6 +40,7 @@ function AdminMore() {
     { to: "/admin/closing", label: t.dayClosing, icon: <CalendarCheck className="size-5" /> },
     { to: "/admin/reports", label: t.reportsCashFlow, icon: <FileBarChart className="size-5" /> },
   ] as const;
+
 
   return (
     <div className="space-y-4">

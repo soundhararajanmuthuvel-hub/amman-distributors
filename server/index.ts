@@ -27,7 +27,14 @@ import {
   addPurchaseService,
   addReturnService,
   getCustomerDashboardService,
+  getDailyDutyStateService,
+  evaluateStaffAvailabilityService,
+  updateStaffAvailabilityService,
+  acceptTemporaryDutyService,
+  allocateTemporaryDutyStockService,
+  completeTemporaryDutyClosingService,
 } from "../src/server/db-services";
+
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 10000;
 const HOST = "0.0.0.0";
@@ -159,11 +166,60 @@ const server = http.createServer(async (req, res) => {
         const dashboard = await getCustomerDashboardService(customerId);
         return sendJson(res, 200, dashboard);
       }
+      if (pathname === "/api/duty-state") {
+        const date = parsedUrl.searchParams.get("date") || new Date().toISOString().slice(0, 10);
+        const state = await getDailyDutyStateService(date);
+        return sendJson(res, 200, state);
+      }
     }
 
     // 3. POST API Handlers
     if (method === "POST") {
       const body = await parseJsonBody(req);
+
+      if (pathname === "/api/duty/evaluate") {
+        const result = await evaluateStaffAvailabilityService(
+          body.date || new Date().toISOString().slice(0, 10),
+          body.userId || "system"
+        );
+        return sendJson(res, 200, result);
+      }
+      if (pathname === "/api/duty/update-availability") {
+        const result = await updateStaffAvailabilityService({
+          userId: body.userId,
+          businessDate: body.date || new Date().toISOString().slice(0, 10),
+          attendanceStatus: body.attendanceStatus,
+          leaveStatus: body.leaveStatus,
+          reason: body.reason,
+          performedBy: body.performedBy || body.userId || "admin",
+        });
+        return sendJson(res, 200, result);
+      }
+      if (pathname === "/api/duty/accept") {
+        const result = await acceptTemporaryDutyService({
+          assignmentId: body.assignmentId,
+          userId: body.userId,
+          userRole: body.userRole,
+        });
+        return sendJson(res, 200, result);
+      }
+      if (pathname === "/api/duty/allocate-stock") {
+        const result = await allocateTemporaryDutyStockService({
+          assignmentId: body.assignmentId,
+          userId: body.userId,
+          businessDate: body.date || new Date().toISOString().slice(0, 10),
+          items: body.items,
+        });
+        return sendJson(res, 200, result);
+      }
+      if (pathname === "/api/duty/closing") {
+        const result = await completeTemporaryDutyClosingService({
+          assignmentId: body.assignmentId,
+          userId: body.userId,
+        });
+        return sendJson(res, 200, result);
+      }
+
 
       if (pathname === "/api/sale") {
         const result = await recordSaleService(body.userId || "admin", body.sale);

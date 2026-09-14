@@ -167,6 +167,71 @@ export interface ReturnRec {
   reason: string;
 }
 
+export type AttendanceStatus = "present" | "absent" | "leave" | "half_day" | "pending_leave";
+export type LeaveStatus = "available" | "leave_requested" | "leave_approved" | "absent";
+
+export interface DailyStaffAvailability {
+  id: string;
+  businessDate: string;
+  userId: string;
+  role: Role;
+  attendanceStatus: AttendanceStatus;
+  leaveStatus: LeaveStatus;
+  isAvailable: boolean;
+  reason?: string;
+}
+
+export type DutyAssignmentType = "NONE" | "SUPERVISOR" | "SENIOR_MANAGEMENT" | "TWO_PERSON_SENIOR";
+export type DutyAssignmentStatus =
+  | "NOT_REQUIRED"
+  | "PENDING_ASSIGNMENT"
+  | "ASSIGNED"
+  | "PENDING_TWO_PERSON_ASSIGNMENT"
+  | "FIRST_PERSON_ACCEPTED"
+  | "SECOND_PERSON_ACCEPTED"
+  | "ACCEPTED"
+  | "IN_PROGRESS"
+  | "COMPLETED"
+  | "CANCELLED";
+
+export interface TemporaryDutyAssignment {
+  id: string;
+  businessDate: string;
+  assignmentType: DutyAssignmentType;
+  requiredPersonCount: number;
+  status: DutyAssignmentStatus;
+  primaryUserId?: string;
+  secondaryUserId?: string;
+  absentStaffCount: number;
+  absentStaffIds?: string[];
+  affectedRoutes?: string[];
+  reason?: string;
+  createdAt?: string;
+  acceptedAt?: string;
+  completedAt?: string;
+}
+
+export interface TemporaryDutyMember {
+  id: string;
+  assignmentId: string;
+  userId: string;
+  role: string;
+  sequence: number;
+  acceptanceStatus: "PENDING" | "ACCEPTED" | "REJECTED";
+  acceptedAt?: string;
+}
+
+export interface AssignmentAuditLog {
+  id: string;
+  assignmentId: string;
+  action: string;
+  performedBy: string;
+  oldStatus?: string;
+  newStatus?: string;
+  metadata?: any;
+  createdAt?: string;
+}
+
 export interface AppState {
   users: User[];
   products: Product[];
@@ -184,4 +249,9 @@ export interface AppState {
   openingStock: Record<string, Record<string, number>>;
   session: { role: Role; salesmanId?: string | undefined } | null;
   today: string;
+  staffAvailability: DailyStaffAvailability[];
+  activeDutyAssignment: TemporaryDutyAssignment | null;
+  dutyMembers: TemporaryDutyMember[];
+  dutyAuditLogs: AssignmentAuditLog[];
 }
+
