@@ -2565,5 +2565,75 @@ export const completeTemporaryDutyClosing = createServerFn({ method: "POST" })
     return await completeTemporaryDutyClosingService(data);
   });
 
+// --- TanStack Server Functions for Backup & Restore System ---
+export {
+  createBackupService,
+  validateBackupService,
+  dryRunImportService,
+  executeImportService,
+  getBackupHistoryService,
+  getRestoreHistoryService,
+} from "./backup-service";
+
+import {
+  createBackupService,
+  validateBackupService,
+  dryRunImportService,
+  executeImportService,
+  getBackupHistoryService,
+  getRestoreHistoryService,
+} from "./backup-service";
+
+export const createBackupFn = createServerFn({ method: "POST" })
+  .validator((d: { params: Parameters<typeof createBackupService>[0]; userRole: string }) => d)
+  .handler(async ({ data }) => {
+    const { params, userRole } = data;
+    if (userRole === "salesman" || userRole === "supervisor") {
+      throw new Error("Unauthorized: Super Admin or Admin access required to create backups.");
+    }
+    return await createBackupService(params);
+  });
+
+export const validateBackupFn = createServerFn({ method: "POST" })
+  .validator((d: { rawContent: string; password?: string; userRole: string }) => d)
+  .handler(async ({ data }) => {
+    const { rawContent, password, userRole } = data;
+    if (userRole === "salesman" || userRole === "supervisor") {
+      throw new Error("Unauthorized: Salesman or Supervisor cannot validate backups.");
+    }
+    return await validateBackupService(rawContent, password);
+  });
+
+export const dryRunImportFn = createServerFn({ method: "POST" })
+  .validator((d: { rawContent: string; options: Parameters<typeof dryRunImportService>[1]; userRole: string }) => d)
+  .handler(async ({ data }) => {
+    const { rawContent, options, userRole } = data;
+    if (userRole === "salesman" || userRole === "supervisor") {
+      throw new Error("Unauthorized: Super Admin or Admin access required to preview imports.");
+    }
+    return await dryRunImportService(rawContent, options);
+  });
+
+export const executeImportFn = createServerFn({ method: "POST" })
+  .validator((d: { params: Parameters<typeof executeImportService>[0]; userRole: string }) => d)
+  .handler(async ({ data }) => {
+    const { params, userRole } = data;
+    if (userRole === "salesman" || userRole === "supervisor") {
+      throw new Error("Unauthorized: Salesman or Supervisor cannot import or restore backups.");
+    }
+    if (params.mode === "FULL_RESTORE" && userRole !== "superadmin" && userRole !== "admin") {
+      throw new Error("Unauthorized: Only Super Admin can perform full database restores.");
+    }
+    return await executeImportService(params);
+  });
+
+export const getBackupHistoryFn = createServerFn({ method: "GET" }).handler(async () => {
+  return await getBackupHistoryService();
+});
+
+export const getRestoreHistoryFn = createServerFn({ method: "GET" }).handler(async () => {
+  return await getRestoreHistoryService();
+});
+
 
 

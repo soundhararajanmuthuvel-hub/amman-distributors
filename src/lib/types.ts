@@ -342,3 +342,161 @@ export interface AppState {
   dutyAuditLogs: AssignmentAuditLog[];
 }
 
+// ==========================================
+// BACKUP, IMPORT, RESTORE & MIGRATION TYPES
+// ==========================================
+
+export type BackupType = "FULL" | "SELECTIVE" | "MIGRATION" | "OPERATIONAL";
+
+export type ImportMode = "FULL_RESTORE" | "MERGE_IMPORT" | "DATA_IMPORT" | "MIGRATION_IMPORT";
+
+export interface StorageAttachment {
+  fileId: string;
+  storageKey: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  checksum: string;
+  relatedRecord: string;
+  category: "purchase_bill" | "product_image" | "document" | "other";
+  dataBase64?: string;
+}
+
+export interface BackupManifest {
+  backupFormat: "amman-distributors";
+  backupVersion: "1.0";
+  applicationVersion: string;
+  schemaVersion: "1.0";
+  createdAt: string;
+  databaseType: "mysql";
+  companyId: string;
+  companyName: string;
+  backupType: BackupType;
+  includesFiles: boolean;
+  isEncrypted: boolean;
+  modules: string[];
+  recordCounts: Record<string, number>;
+  checksums: Record<string, string>; // SHA-256 hash per module data JSON
+}
+
+export interface BackupPackage {
+  format: "amman-distributors";
+  manifest: BackupManifest;
+  data: Record<string, any[]>;
+  files?: StorageAttachment[];
+}
+
+export interface EncryptedBackupEnvelope {
+  format: "amman-distributors-encrypted";
+  version: "1.0";
+  cipher: "aes-256-gcm";
+  kdf: "pbkdf2";
+  kdfParams: { iterations: number; hash: string };
+  salt: string;
+  iv: string;
+  authTag: string;
+  encryptedData: string;
+}
+
+export interface ReconciliationReport {
+  stockReconciliation: {
+    balanced: boolean;
+    totalExpectedPieces: number;
+    totalActualPieces: number;
+    discrepancyPieces: number;
+    detailsByProduct: Record<
+      string,
+      {
+        productName: string;
+        opening: number;
+        purchases: number;
+        adjustments: number;
+        returns: number;
+        sales: number;
+        allocations: number;
+        expected: number;
+        current: number;
+        difference: number;
+      }
+    >;
+  };
+  cashReconciliation: {
+    balanced: boolean;
+    totalInflows: number;
+    totalOutflows: number;
+    expectedCash: number;
+    actualCash: number;
+    difference: number;
+  };
+  purchaseReconciliation: {
+    totalInvoices: number;
+    totalPieces: number;
+    totalVolumeWeight: number;
+    totalTaxable: number;
+    totalTax: number;
+    grandTotal: number;
+  };
+  salesReconciliation: {
+    totalSales: number;
+    totalBilled: number;
+    totalReceived: number;
+    totalPending: number;
+  };
+}
+
+export interface DryRunModuleStats {
+  module: string;
+  totalInBackup: number;
+  newRecords: number;
+  existingRecords: number;
+  conflictingRecords: number;
+  errors: string[];
+}
+
+export interface DryRunResult {
+  valid: boolean;
+  manifest: BackupManifest;
+  modules: Record<string, DryRunModuleStats>;
+  totalNew: number;
+  totalExisting: number;
+  totalConflicts: number;
+  errors: string[];
+  warnings: string[];
+  missingDependencies: string[];
+  reconciliation: ReconciliationReport;
+}
+
+export interface BackupHistoryItem {
+  id: string;
+  fileName: string;
+  backupType: BackupType;
+  createdDate: string;
+  createdBy: string;
+  companyId: string;
+  sizeBytes: number;
+  recordsCount: number;
+  filesCount: number;
+  isEncrypted: boolean;
+  checksumSha256: string;
+  status: "COMPLETED" | "FAILED" | "DELETED";
+  metadata?: any;
+}
+
+export interface RestoreHistoryItem {
+  id: string;
+  backupId?: string;
+  backupFileName?: string;
+  importType: ImportMode;
+  performedBy: string;
+  recordsImported: number;
+  recordsUpdated: number;
+  recordsSkipped: number;
+  conflictsCount: number;
+  errorsCount: number;
+  durationMs: number;
+  status: "VALIDATING" | "PREVIEW" | "IN_PROGRESS" | "COMPLETED" | "FAILED" | "ROLLED_BACK" | "CANCELLED";
+  reconciliationReport?: ReconciliationReport;
+  errorDetails?: string;
+  createdAt: string;
+}
+

@@ -451,6 +451,45 @@ async function runMigration() {
       metadata JSON,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       INDEX idx_audit_assign (assignment_id)
+    ) ENGINE=InnoDB;`,
+
+    // 28. Backup History
+    `CREATE TABLE IF NOT EXISTS backup_history (
+      id VARCHAR(50) PRIMARY KEY,
+      file_name VARCHAR(150) NOT NULL,
+      backup_type ENUM('FULL', 'SELECTIVE', 'MIGRATION', 'OPERATIONAL') NOT NULL DEFAULT 'FULL',
+      created_by VARCHAR(50) NOT NULL,
+      company_id VARCHAR(50) NOT NULL DEFAULT 'amman_distributors',
+      size_bytes INT NOT NULL DEFAULT 0,
+      records_count INT NOT NULL DEFAULT 0,
+      files_count INT NOT NULL DEFAULT 0,
+      is_encrypted BOOLEAN NOT NULL DEFAULT false,
+      checksum_sha256 VARCHAR(64) NOT NULL,
+      status VARCHAR(50) NOT NULL DEFAULT 'COMPLETED',
+      metadata JSON,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_backup_company (company_id),
+      INDEX idx_backup_created (created_at)
+    ) ENGINE=InnoDB;`,
+
+    // 29. Restore / Import History
+    `CREATE TABLE IF NOT EXISTS restore_history (
+      id VARCHAR(50) PRIMARY KEY,
+      backup_id VARCHAR(50),
+      backup_file_name VARCHAR(150),
+      import_type ENUM('FULL_RESTORE', 'MERGE_IMPORT', 'DATA_IMPORT', 'MIGRATION_IMPORT') NOT NULL DEFAULT 'MERGE_IMPORT',
+      performed_by VARCHAR(50) NOT NULL,
+      records_imported INT NOT NULL DEFAULT 0,
+      records_updated INT NOT NULL DEFAULT 0,
+      records_skipped INT NOT NULL DEFAULT 0,
+      conflicts_count INT NOT NULL DEFAULT 0,
+      errors_count INT NOT NULL DEFAULT 0,
+      duration_ms INT NOT NULL DEFAULT 0,
+      status VARCHAR(50) NOT NULL DEFAULT 'COMPLETED',
+      reconciliation_report JSON,
+      error_details TEXT,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_restore_created (created_at)
     ) ENGINE=InnoDB;`
   ];
 
@@ -458,7 +497,7 @@ async function runMigration() {
     for (const q of tableQueries) {
       await poolConnection.query(q);
     }
-    console.log("✔ All 27 Aiven MySQL tables verified and synchronized successfully.");
+    console.log("✔ All 29 MySQL tables verified and synchronized successfully.");
   } catch (err) {
     console.error("❌ Migration failed:", err);
     process.exit(1);

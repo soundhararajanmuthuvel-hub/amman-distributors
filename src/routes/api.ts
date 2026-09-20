@@ -31,6 +31,12 @@ import {
   postApiDutyAccept,
   postApiDutyAllocateStock,
   postApiDutyClosing,
+  getApiBackupHistory,
+  getApiRestoreHistory,
+  postApiBackupCreate,
+  postApiBackupValidate,
+  postApiBackupDryRun,
+  postApiBackupImport,
 } from "../server/api-controllers";
 
 
@@ -67,6 +73,8 @@ export const APIRoute = createFileRoute("/api" as any)({
         if (path.endsWith("/allocations")) return await toJsonResponse(getApiAllocations(fakeEvent));
         if (path.endsWith("/attendance")) return await toJsonResponse(getApiAttendance(fakeEvent));
         if (path.endsWith("/duty-state")) return await toJsonResponse(getApiDutyState(fakeEvent));
+        if (path.endsWith("/backup/history") || path.endsWith("/backups/history")) return await toJsonResponse(getApiBackupHistory(fakeEvent));
+        if (path.endsWith("/backup/restore-history") || path.endsWith("/backups/restore-history")) return await toJsonResponse(getApiRestoreHistory(fakeEvent));
 
         return new Response(JSON.stringify({ error: "API_ROUTE_NOT_FOUND" }), { status: 404 });
       },
@@ -77,6 +85,12 @@ export const APIRoute = createFileRoute("/api" as any)({
         // Direct mapping to POST controller event handlers
         const fakeEvent = { web: { request } };
         
+        // Backup & Import APIs
+        if (path.endsWith("/backup/create") || path.endsWith("/backups/create")) return await toJsonResponse(postApiBackupCreate(fakeEvent as any));
+        if (path.endsWith("/backup/validate") || path.endsWith("/backups/validate")) return await toJsonResponse(postApiBackupValidate(fakeEvent as any));
+        if (path.endsWith("/backup/dry-run") || path.endsWith("/backups/dry-run") || path.endsWith("/backup/preview") || path.endsWith("/backups/preview")) return await toJsonResponse(postApiBackupDryRun(fakeEvent as any));
+        if (path.endsWith("/backup/import") || path.endsWith("/backups/import") || path.endsWith("/backup/restore") || path.endsWith("/backups/restore")) return await toJsonResponse(postApiBackupImport(fakeEvent as any));
+
         if (path.endsWith("/duty/evaluate")) return await toJsonResponse(postApiDutyEvaluate(fakeEvent as any));
         if (path.endsWith("/duty/update-availability")) return await toJsonResponse(postApiDutyUpdateAvailability(fakeEvent as any));
         if (path.endsWith("/duty/accept")) return await toJsonResponse(postApiDutyAccept(fakeEvent as any));

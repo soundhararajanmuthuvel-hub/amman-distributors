@@ -8,6 +8,7 @@ import {
   int,
   date,
   json,
+  text,
 } from "drizzle-orm/mysql-core";
 
 // 1. Users Table
@@ -471,6 +472,42 @@ export const assignmentAuditLogs = mysqlTable("assignment_audit_logs", {
   oldStatus: varchar("old_status", { length: 50 }),
   newStatus: varchar("new_status", { length: 50 }),
   metadata: json("metadata"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// 28. Backup History Table
+export const backupHistory = mysqlTable("backup_history", {
+  id: varchar("id", { length: 50 }).primaryKey(),
+  fileName: varchar("file_name", { length: 150 }).notNull(),
+  backupType: mysqlEnum("backup_type", ["FULL", "SELECTIVE", "MIGRATION", "OPERATIONAL"]).notNull().default("FULL"),
+  createdBy: varchar("created_by", { length: 50 }).notNull(),
+  companyId: varchar("company_id", { length: 50 }).notNull().default("amman_distributors"),
+  sizeBytes: int("size_bytes").notNull().default(0),
+  recordsCount: int("records_count").notNull().default(0),
+  filesCount: int("files_count").notNull().default(0),
+  isEncrypted: boolean("is_encrypted").notNull().default(false),
+  checksumSha256: varchar("checksum_sha256", { length: 64 }).notNull(),
+  status: varchar("status", { length: 50 }).notNull().default("COMPLETED"), // COMPLETED, FAILED, DELETED
+  metadata: json("metadata"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// 29. Restore / Import History Table
+export const restoreHistory = mysqlTable("restore_history", {
+  id: varchar("id", { length: 50 }).primaryKey(),
+  backupId: varchar("backup_id", { length: 50 }),
+  backupFileName: varchar("backup_file_name", { length: 150 }),
+  importType: mysqlEnum("import_type", ["FULL_RESTORE", "MERGE_IMPORT", "DATA_IMPORT", "MIGRATION_IMPORT"]).notNull().default("MERGE_IMPORT"),
+  performedBy: varchar("performed_by", { length: 50 }).notNull(),
+  recordsImported: int("records_imported").notNull().default(0),
+  recordsUpdated: int("records_updated").notNull().default(0),
+  recordsSkipped: int("records_skipped").notNull().default(0),
+  conflictsCount: int("conflicts_count").notNull().default(0),
+  errorsCount: int("errors_count").notNull().default(0),
+  durationMs: int("duration_ms").notNull().default(0),
+  status: varchar("status", { length: 50 }).notNull().default("COMPLETED"), // VALIDATING, PREVIEW, IN_PROGRESS, COMPLETED, FAILED, ROLLED_BACK, CANCELLED
+  reconciliationReport: json("reconciliation_report"),
+  errorDetails: text("error_details"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 

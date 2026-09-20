@@ -15,6 +15,7 @@ import { Route as FieldRouteImport } from './routes/field'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminAllocateRouteImport } from './routes/admin.allocate'
 import { Route as AdminAttendanceRouteImport } from './routes/admin.attendance'
+import { Route as AdminBackupRouteImport } from './routes/admin.backup'
 import { Route as AdminClosingRouteImport } from './routes/admin.closing'
 import { Route as AdminCustomersRouteImport } from './routes/admin.customers'
 import { Route as AdminDutyRouteImport } from './routes/admin.duty'
@@ -65,6 +66,11 @@ const AdminAllocateRoute = AdminAllocateRouteImport.update({
 const AdminAttendanceRoute = AdminAttendanceRouteImport.update({
   id: '/attendance',
   path: '/attendance',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminBackupRoute = AdminBackupRouteImport.update({
+  id: '/backup',
+  path: '/backup',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminClosingRoute = AdminClosingRouteImport.update({
@@ -179,6 +185,7 @@ export interface FileRoutesByFullPath {
   '/field': typeof FieldRouteWithChildren
   '/admin/allocate': typeof AdminAllocateRoute
   '/admin/attendance': typeof AdminAttendanceRoute
+  '/admin/backup': typeof AdminBackupRoute
   '/admin/closing': typeof AdminClosingRoute
   '/admin/customers': typeof AdminCustomersRoute
   '/admin/duty': typeof AdminDutyRoute
@@ -206,6 +213,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin/allocate': typeof AdminAllocateRoute
   '/admin/attendance': typeof AdminAttendanceRoute
+  '/admin/backup': typeof AdminBackupRoute
   '/admin/closing': typeof AdminClosingRoute
   '/admin/customers': typeof AdminCustomersRoute
   '/admin/duty': typeof AdminDutyRoute
@@ -236,6 +244,7 @@ export interface FileRoutesById {
   '/field': typeof FieldRouteWithChildren
   '/admin/allocate': typeof AdminAllocateRoute
   '/admin/attendance': typeof AdminAttendanceRoute
+  '/admin/backup': typeof AdminBackupRoute
   '/admin/closing': typeof AdminClosingRoute
   '/admin/customers': typeof AdminCustomersRoute
   '/admin/duty': typeof AdminDutyRoute
@@ -267,6 +276,7 @@ export interface FileRouteTypes {
     | '/field'
     | '/admin/allocate'
     | '/admin/attendance'
+    | '/admin/backup'
     | '/admin/closing'
     | '/admin/customers'
     | '/admin/duty'
@@ -294,6 +304,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin/allocate'
     | '/admin/attendance'
+    | '/admin/backup'
     | '/admin/closing'
     | '/admin/customers'
     | '/admin/duty'
@@ -323,6 +334,7 @@ export interface FileRouteTypes {
     | '/field'
     | '/admin/allocate'
     | '/admin/attendance'
+    | '/admin/backup'
     | '/admin/closing'
     | '/admin/customers'
     | '/admin/duty'
@@ -395,6 +407,13 @@ declare module '@tanstack/react-router' {
       path: '/attendance'
       fullPath: '/admin/attendance'
       preLoaderRoute: typeof AdminAttendanceRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/backup': {
+      id: '/admin/backup'
+      path: '/backup'
+      fullPath: '/admin/backup'
+      preLoaderRoute: typeof AdminBackupRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/closing': {
@@ -550,6 +569,7 @@ declare module '@tanstack/react-router' {
 interface AdminRouteChildren {
   AdminAllocateRoute: typeof AdminAllocateRoute
   AdminAttendanceRoute: typeof AdminAttendanceRoute
+  AdminBackupRoute: typeof AdminBackupRoute
   AdminClosingRoute: typeof AdminClosingRoute
   AdminCustomersRoute: typeof AdminCustomersRoute
   AdminDutyRoute: typeof AdminDutyRoute
@@ -572,6 +592,7 @@ interface AdminRouteChildren {
 const AdminRouteChildren: AdminRouteChildren = {
   AdminAllocateRoute: AdminAllocateRoute,
   AdminAttendanceRoute: AdminAttendanceRoute,
+  AdminBackupRoute: AdminBackupRoute,
   AdminClosingRoute: AdminClosingRoute,
   AdminCustomersRoute: AdminCustomersRoute,
   AdminDutyRoute: AdminDutyRoute,

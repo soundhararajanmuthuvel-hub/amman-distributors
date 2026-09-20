@@ -14,6 +14,7 @@ import {
   Languages,
   Route as RouteIcon,
   ShieldAlert,
+  DatabaseBackup,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useLang } from "@/lib/i18n";
@@ -28,6 +29,7 @@ function AdminMore() {
   const { confirm, confirmNode } = useConfirm();
 
   const links = [
+    { to: "/admin/backup", label: lang === "ta" ? "காப்புப்பிரதி & மீட்பு" : "Backup & Restore", icon: <DatabaseBackup className="size-5" /> },
     { to: "/admin/duty", label: t.dutyManagement, icon: <ShieldAlert className="size-5" /> },
     { to: "/admin/purchase", label: t.purchaseEntry, icon: <PackagePlus className="size-5" /> },
     { to: "/admin/suppliers", label: t.suppliersPayables, icon: <Building2 className="size-5" /> },

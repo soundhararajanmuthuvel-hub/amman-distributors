@@ -244,6 +244,73 @@ export const postApiDutyClosing = eventHandler(async (event) => {
   });
 });
 
+// --- Backup & Restore REST API Controllers ---
+import {
+  createBackupService,
+  validateBackupService,
+  dryRunImportService,
+  executeImportService,
+  getBackupHistoryService,
+  getRestoreHistoryService,
+} from "./backup-service";
+
+export const postApiBackupCreate = eventHandler(async (event) => {
+  const body = (await readBody(event)) as {
+    params: Parameters<typeof createBackupService>[0];
+    userRole: string;
+  };
+  if (body.userRole === "salesman" || body.userRole === "supervisor") {
+    return new Response(JSON.stringify({ error: "UNAUTHORIZED_ROLE" }), { status: 403 });
+  }
+  return await createBackupService(body.params);
+});
+
+export const postApiBackupValidate = eventHandler(async (event) => {
+  const body = (await readBody(event)) as {
+    rawContent: string;
+    password?: string;
+    userRole: string;
+  };
+  if (body.userRole === "salesman") {
+    return new Response(JSON.stringify({ error: "UNAUTHORIZED_ROLE" }), { status: 403 });
+  }
+  return await validateBackupService(body.rawContent, body.password);
+});
+
+export const postApiBackupDryRun = eventHandler(async (event) => {
+  const body = (await readBody(event)) as {
+    rawContent: string;
+    options: Parameters<typeof dryRunImportService>[1];
+    userRole: string;
+  };
+  if (body.userRole === "salesman" || body.userRole === "supervisor") {
+    return new Response(JSON.stringify({ error: "UNAUTHORIZED_ROLE" }), { status: 403 });
+  }
+  return await dryRunImportService(body.rawContent, body.options);
+});
+
+export const postApiBackupImport = eventHandler(async (event) => {
+  const body = (await readBody(event)) as {
+    params: Parameters<typeof executeImportService>[0];
+    userRole: string;
+  };
+  if (body.userRole === "salesman" || body.userRole === "supervisor") {
+    return new Response(JSON.stringify({ error: "UNAUTHORIZED_ROLE" }), { status: 403 });
+  }
+  if (body.params?.mode === "FULL_RESTORE" && body.userRole !== "superadmin" && body.userRole !== "admin") {
+    return new Response(JSON.stringify({ error: "FULL_RESTORE_REQUIRES_SUPERADMIN" }), { status: 403 });
+  }
+  return await executeImportService(body.params);
+});
+
+export const getApiBackupHistory = eventHandler(async () => {
+  return await getBackupHistoryService();
+});
+
+export const getApiRestoreHistory = eventHandler(async () => {
+  return await getRestoreHistoryService();
+});
+
 // Helper function to read request JSON body cleanly inside Nitro event handlers
 async function readBody(event: any): Promise<any> {
   if (event.web?.request) {

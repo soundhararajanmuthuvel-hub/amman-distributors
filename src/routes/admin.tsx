@@ -53,6 +53,10 @@ function AdminLayout() {
       t: t.dutyManagement,
       s: lang === "ta" ? "விடுப்பு சார் தானியங்கி சரக்கு வழங்கல் & உயர்நிலை ஒதுக்கீடு" : "Absence-based stock supply & escalation",
     },
+    "/admin/backup": {
+      t: lang === "ta" ? "காப்புப்பிரதி & தரவு இறக்குமதி" : "Backup, Import & Restore",
+      s: lang === "ta" ? "முழு வணிக காப்புப்பிரதி, சரிபார்ப்பு & சர்வர் இடமாற்றம்" : "Full business backups, dry-run imports & migration",
+    },
     "/admin/more": {
 
       t: t.navMore,

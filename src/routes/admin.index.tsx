@@ -11,6 +11,7 @@ import {
   Clock,
   ChevronRight,
   TruckIcon,
+  DatabaseBackup,
 } from "lucide-react";
 import { useStore, todayTotals, salesmanSummary, dropAlerts, money, sumMap } from "@/lib/store";
 import { useLang } from "@/lib/i18n";
@@ -277,6 +278,35 @@ function AdminHome() {
           </Card>
         );
       })()}
+
+      {/* Backup & System Integrity Overview */}
+      <Card className="border-border p-4 bg-card space-y-3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3">
+            <span className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary">
+              <DatabaseBackup className="size-5" />
+            </span>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-black uppercase tracking-wider text-muted-foreground">
+                  Backup & System Health
+                </span>
+                <Pill tone="success">Healthy</Pill>
+              </div>
+              <p className="text-sm font-bold text-foreground">
+                Automated business snapshots & Hostinger migration ready
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Link to="/admin/backup">
+              <Btn size="sm" variant="outline" className="gap-1.5 font-bold">
+                <DatabaseBackup className="size-4" /> Backup & Restore
+              </Btn>
+            </Link>
+          </div>
+        </div>
+      </Card>
 
       {/* Cash Flow & Financial Health Overview */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
