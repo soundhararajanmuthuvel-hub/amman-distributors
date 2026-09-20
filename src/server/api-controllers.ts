@@ -311,6 +311,15 @@ export const getApiRestoreHistory = eventHandler(async () => {
   return await getRestoreHistoryService();
 });
 
+export const postApiClearData = eventHandler(async (event) => {
+  const body = (await readBody(event)) as { userRole?: string };
+  const role = body?.userRole || "admin";
+  if (role === "salesman" || role === "supervisor") {
+    return new Response(JSON.stringify({ error: "UNAUTHORIZED_ROLE" }), { status: 403 });
+  }
+  return await clearTransactionalDataService(role);
+});
+
 // Helper function to read request JSON body cleanly inside Nitro event handlers
 async function readBody(event: any): Promise<any> {
   if (event.web?.request) {

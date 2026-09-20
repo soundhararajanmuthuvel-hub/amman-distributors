@@ -186,7 +186,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       set,
       login: (role, salesmanId) => set((s) => ({ ...s, session: { role, salesmanId } })),
       logout: () => set((s) => ({ ...s, session: null })),
-      reset: () => setState({ ...seedState(), session: null }),
+      reset: async () => {
+        try {
+          window.localStorage.removeItem(KEY);
+        } catch {}
+        setState({ ...seedState(), session: null });
+        try {
+          await fetch(getApiUrl("/api/admin/clear-data"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ userRole: state.session?.role || "admin" }),
+          });
+        } catch (e) {
+          console.warn("Backend clear-data failed:", e);
+        }
+      },
       addPurchase: async (pu) => {
         const purchaseId = uid("pur");
         const paidAmount = Number(pu.paidAmount ?? 0);

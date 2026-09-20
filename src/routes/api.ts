@@ -37,6 +37,7 @@ import {
   postApiBackupValidate,
   postApiBackupDryRun,
   postApiBackupImport,
+  postApiClearData,
 } from "../server/api-controllers";
 
 
@@ -90,6 +91,7 @@ export const APIRoute = createFileRoute("/api" as any)({
         if (path.endsWith("/backup/validate") || path.endsWith("/backups/validate")) return await toJsonResponse(postApiBackupValidate(fakeEvent as any));
         if (path.endsWith("/backup/dry-run") || path.endsWith("/backups/dry-run") || path.endsWith("/backup/preview") || path.endsWith("/backups/preview")) return await toJsonResponse(postApiBackupDryRun(fakeEvent as any));
         if (path.endsWith("/backup/import") || path.endsWith("/backups/import") || path.endsWith("/backup/restore") || path.endsWith("/backups/restore")) return await toJsonResponse(postApiBackupImport(fakeEvent as any));
+        if (path.endsWith("/admin/clear-data") || path.endsWith("/clear-data")) return await toJsonResponse(postApiClearData(fakeEvent as any));
 
         if (path.endsWith("/duty/evaluate")) return await toJsonResponse(postApiDutyEvaluate(fakeEvent as any));
         if (path.endsWith("/duty/update-availability")) return await toJsonResponse(postApiDutyUpdateAvailability(fakeEvent as any));
