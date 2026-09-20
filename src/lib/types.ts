@@ -15,9 +15,14 @@ export interface Product {
   id: string;
   name: string;
   sku?: string | undefined;
+  barcode?: string | undefined;
   category: string;
   packSize: string;
   unit: string;
+  unitVolume?: number | undefined; // in Litres, e.g. 0.500
+  unitWeight?: number | undefined; // in KG, e.g. 0.105
+  piecesPerCrate?: number | undefined; // units per crate, e.g. 24
+  hsnCode?: string | undefined;
   mrp: number;
   rate: number; // Default selling price
   currentPurchasePrice?: number | undefined;
@@ -34,10 +39,14 @@ export interface Supplier {
   phone: string;
   altPhone?: string | undefined;
   address?: string | undefined;
+  billingAddress?: string | undefined;
+  deliveryAddress?: string | undefined;
   gstin?: string | undefined;
   paymentTerms?: string | undefined;
   openingBalance: number;
   currentPayable: number;
+  lastPurchaseDate?: string | undefined;
+  lastPurchaseAmount?: number | undefined;
   active: boolean;
 }
 
@@ -109,11 +118,42 @@ export interface LineItem {
 
 export interface PurchaseItem {
   productId: string;
-  billQty: number;
-  verifiedQty: number;
-  rate: number; // Purchase rate on bill
+  crateQuantity?: number | undefined; // Number of packaging crates
+  packetQuantity?: number | undefined; // Loose packets/units
+  totalPieces?: number | undefined; // (crates * piecesPerCrate) + packetQuantity
+  volumeWeight?: number | undefined; // LTR / KG
+  billQty: number; // Total billed pieces (QTY NOS)
+  verifiedQty: number; // Physical verified count (QTY NOS)
+  rate: number; // Unit purchase rate on bill
   mrp?: number | undefined;
+  hsnCode?: string | undefined;
+  gstRate?: number | undefined; // e.g. 0 or 5
   gstPercent?: number | undefined;
+  taxableAmount?: number | undefined;
+  cgstAmount?: number | undefined;
+  sgstAmount?: number | undefined;
+  igstAmount?: number | undefined;
+  lineTotal?: number | undefined;
+}
+
+export interface PurchasePhysicalVerification {
+  id?: string | undefined;
+  purchaseInvoiceId?: string | undefined;
+  productId: string;
+  expectedCrates: number;
+  expectedPackets: number;
+  expectedPieces: number;
+  expectedVolumeWeight: number;
+  actualCrates: number;
+  actualPackets: number;
+  actualPieces: number;
+  actualVolumeWeight: number;
+  differencePieces: number;
+  differenceVolumeWeight: number;
+  status: "MATCHED" | "SHORTAGE" | "EXCESS";
+  remarks?: string | undefined;
+  verifiedBy?: string | undefined;
+  verifiedAt?: string | undefined;
 }
 
 export interface Purchase {
@@ -121,7 +161,40 @@ export interface Purchase {
   date: string;
   supplierId?: string | undefined;
   supplier: string;
-  billNo: string;
+  billNo: string; // Invoice / Bill Number
+  invoiceNumber?: string | undefined;
+  poNumber?: string | undefined;
+  route?: string | undefined; // e.g. KUMBAKONAM [KM]
+  subRoute?: string | undefined; // e.g. Kumbakonam - Local
+  session?: "MORNING" | "EVENING" | "OTHER" | undefined;
+  vehicleNumber?: string | undefined;
+  driverName?: string | undefined;
+  salesmanName?: string | undefined;
+  billingAddress?: string | undefined;
+  deliveryAddress?: string | undefined;
+  supplierAddress?: string | undefined;
+  supplierGstin?: string | undefined;
+  supplierMobile?: string | undefined;
+  notes?: string | undefined;
+  status?:
+    | "DRAFT"
+    | "BILL_UPLOADED"
+    | "DATA_ENTERED"
+    | "VERIFICATION_PENDING"
+    | "PHYSICAL_COUNT_PENDING"
+    | "READY_TO_CONFIRM"
+    | "CONFIRMED"
+    | "CANCELLED"
+    | undefined;
+  cratesTotal?: number | undefined;
+  packetsTotal?: number | undefined;
+  piecesTotal?: number | undefined;
+  volumeWeightTotal?: number | undefined;
+  taxableTotal?: number | undefined;
+  cgstTotal?: number | undefined;
+  sgstTotal?: number | undefined;
+  igstTotal?: number | undefined;
+  roundOff?: number | undefined;
   items: PurchaseItem[];
   total: number;
   paidAmount?: number | undefined;
@@ -129,6 +202,20 @@ export interface Purchase {
   paymentStatus?: "paid" | "partial" | "pending" | undefined;
   paymentMode?: "cash" | "upi" | "bank" | "other" | undefined;
   billPhoto?: string | undefined;
+  // Page 2 Account Summary (Financial Ledger)
+  accountOpBalance?: number | undefined;
+  accountSales?: number | undefined;
+  accountClBalance?: number | undefined;
+  accountLastRecDate?: string | undefined;
+  accountLastRecAmount?: number | undefined;
+  accountLastCrateDate?: string | undefined;
+  accountLastCrateNos?: number | undefined;
+  accountLoanBalance?: number | undefined;
+  // Physical Verification Meta
+  discrepancyStatus?: "NONE" | "DETECTED" | "RESOLVED" | undefined;
+  discrepancyAction?: string | undefined;
+  discrepancyNotes?: string | undefined;
+  physicalVerifications?: PurchasePhysicalVerification[] | undefined;
   verifiedBy?: string | undefined;
   verifiedAt?: string | undefined;
 }

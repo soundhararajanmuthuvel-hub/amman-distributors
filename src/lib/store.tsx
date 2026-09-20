@@ -64,6 +64,7 @@ interface Ctx {
   addPurchase: (
     pu: Omit<Purchase, "id"> & { billPhoto?: string; clientTransactionId?: string },
   ) => Promise<void>;
+  cancelPurchase: (purchaseId: string, reason?: string) => Promise<void>;
   allocate: (a: Omit<Allocation, "id">) => Promise<void>;
   markAttendance: (userId: string) => Promise<void>;
   closeDay: (userId: string) => Promise<void>;
@@ -188,14 +189,41 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       reset: () => setState({ ...seedState(), session: null }),
       addPurchase: async (pu) => {
         const purchaseId = uid("pur");
-        const paidAmount = Number(pu.paidAmount ?? pu.total ?? 0);
+        const paidAmount = Number(pu.paidAmount ?? 0);
         const pendingAmount = Math.max(0, (pu.total ?? 0) - paidAmount);
+        const isConfirmed = pu.status === undefined || pu.status === "CONFIRMED";
+        const purchaseStatus = pu.status || "CONFIRMED";
+
         const newPurchase: Purchase = {
           id: purchaseId,
           date: pu.date || state.today,
           supplierId: pu.supplierId,
           supplier: pu.supplier,
           billNo: pu.billNo,
+          invoiceNumber: pu.invoiceNumber || pu.billNo,
+          poNumber: pu.poNumber,
+          route: pu.route,
+          subRoute: pu.subRoute,
+          session: pu.session || "MORNING",
+          vehicleNumber: pu.vehicleNumber,
+          driverName: pu.driverName,
+          salesmanName: pu.salesmanName,
+          billingAddress: pu.billingAddress,
+          deliveryAddress: pu.deliveryAddress,
+          supplierAddress: pu.supplierAddress,
+          supplierGstin: pu.supplierGstin,
+          supplierMobile: pu.supplierMobile,
+          notes: pu.notes,
+          status: purchaseStatus,
+          cratesTotal: pu.cratesTotal,
+          packetsTotal: pu.packetsTotal,
+          piecesTotal: pu.piecesTotal,
+          volumeWeightTotal: pu.volumeWeightTotal,
+          taxableTotal: pu.taxableTotal,
+          cgstTotal: pu.cgstTotal,
+          sgstTotal: pu.sgstTotal,
+          igstTotal: pu.igstTotal,
+          roundOff: pu.roundOff,
           items: pu.items,
           total: pu.total,
           paidAmount,
@@ -203,69 +231,89 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           paymentStatus: pu.paymentStatus || (paidAmount >= pu.total ? "paid" : paidAmount > 0 ? "partial" : "pending"),
           paymentMode: pu.paymentMode || "cash",
           billPhoto: pu.billPhoto,
+          accountOpBalance: pu.accountOpBalance,
+          accountSales: pu.accountSales,
+          accountClBalance: pu.accountClBalance,
+          accountLastRecDate: pu.accountLastRecDate,
+          accountLastRecAmount: pu.accountLastRecAmount,
+          accountLastCrateDate: pu.accountLastCrateDate,
+          accountLastCrateNos: pu.accountLastCrateNos,
+          accountLoanBalance: pu.accountLoanBalance,
+          discrepancyStatus: pu.discrepancyStatus || "NONE",
+          discrepancyAction: pu.discrepancyAction,
+          discrepancyNotes: pu.discrepancyNotes,
+          physicalVerifications: pu.physicalVerifications,
         };
 
-        // 1. Optimistically update local state immediately (stock, supplier, cash, prices)
+        // 1. Optimistically update local state
         set((s) => {
-          // Update product prices & primary supplier
-          const updatedProducts = s.products.map((prd) => {
-            const match = pu.items.find((it) => it.productId === prd.id);
-            if (match) {
-              return {
-                ...prd,
-                currentPurchasePrice: match.rate,
-                supplierId: pu.supplierId || prd.supplierId,
-              };
-            }
-            return prd;
-          });
-
-          // Record Price History entries
-          const newPrices: SupplierProductPrice[] = pu.items.map((it) => {
-            const hist = s.supplierPrices
-              .filter((sp) => sp.supplierId === pu.supplierId && sp.productId === it.productId)
-              .slice()
-              .reverse();
-            const prev = hist[0]?.purchasePrice ?? s.products.find((p) => p.id === it.productId)?.currentPurchasePrice ?? it.rate;
-            const diff = it.rate - prev;
-            return {
-              id: uid("spp"),
-              supplierId: pu.supplierId || "sup1",
-              productId: it.productId,
-              purchasePrice: it.rate,
-              previousPrice: prev,
-              diffAmount: diff,
-              percentageChange: prev > 0 ? (diff / prev) * 100 : 0,
-              invoiceId: purchaseId,
-              effectiveDate: pu.date || s.today,
-            };
-          });
-
-          // Update supplier payable
-          const updatedSuppliers = s.suppliers.map((sup) => {
-            if (sup.id === pu.supplierId || sup.name === pu.supplier) {
-              return {
-                ...sup,
-                currentPayable: sup.currentPayable + pendingAmount,
-              };
-            }
-            return sup;
-          });
-
-          // Record cash outflow if paid
+          let updatedProducts = s.products;
+          let newPrices: SupplierProductPrice[] = [];
+          let updatedSuppliers = s.suppliers;
           const newTxs: CashTransaction[] = [...s.cashTransactions];
-          if (paidAmount > 0) {
-            newTxs.push({
-              id: uid("ctx"),
-              date: pu.date || s.today,
-              time: new Date().toTimeString().slice(0, 5),
-              type: "SUPPLIER_PAYMENT",
-              amount: paidAmount,
-              mode: pu.paymentMode || "cash",
-              partyName: pu.supplier,
-              referenceId: purchaseId,
-              description: `Payment for bill ${pu.billNo}`,
+
+          if (isConfirmed) {
+            // Update product prices & primary supplier
+            updatedProducts = s.products.map((prd) => {
+              const match = pu.items.find((it) => it.productId === prd.id);
+              if (match) {
+                return {
+                  ...prd,
+                  currentPurchasePrice: match.rate,
+                  supplierId: pu.supplierId || prd.supplierId,
+                };
+              }
+              return prd;
             });
+
+            // Record Price History entries
+            newPrices = pu.items.map((it) => {
+              const hist = s.supplierPrices
+                .filter((sp) => sp.supplierId === pu.supplierId && sp.productId === it.productId)
+                .slice()
+                .reverse();
+              const prev = hist[0]?.purchasePrice ?? s.products.find((p) => p.id === it.productId)?.currentPurchasePrice ?? it.rate;
+              const diff = it.rate - prev;
+              return {
+                id: uid("spp"),
+                supplierId: pu.supplierId || "sup1",
+                productId: it.productId,
+                purchasePrice: it.rate,
+                previousPrice: prev,
+                diffAmount: diff,
+                percentageChange: prev > 0 ? (diff / prev) * 100 : 0,
+                invoiceId: purchaseId,
+                effectiveDate: pu.date || s.today,
+              };
+            });
+
+            // Update supplier payable
+            updatedSuppliers = s.suppliers.map((sup) => {
+              if (sup.id === pu.supplierId || sup.name === pu.supplier) {
+                return {
+                  ...sup,
+                  currentPayable: sup.currentPayable + pendingAmount,
+                  lastPurchaseDate: pu.date || s.today,
+                  lastPurchaseAmount: pu.total,
+                };
+              }
+              return sup;
+            });
+
+            // Record cash outflow if paid
+            if (paidAmount > 0) {
+              newTxs.push({
+                id: uid("ctx"),
+                date: pu.date || s.today,
+                time: new Date().toTimeString().slice(0, 5),
+                type: "SUPPLIER_PAYMENT",
+                amount: paidAmount,
+                mode: pu.paymentMode || "cash",
+                partyName: pu.supplier,
+                referenceId: purchaseId,
+                description: `Payment for bill ${pu.billNo}`,
+              });
+            }
           }
 
           return {
@@ -295,6 +343,51 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           await syncWithServer();
         } catch (e) {
           console.warn("Backend purchase sync failed, local store updated:", e);
+        }
+      },
+      cancelPurchase: async (purchaseId: string, reason?: string) => {
+        // Optimistically update local state
+        set((s) => {
+          const target = s.purchases.find((p) => p.id === purchaseId);
+          if (!target || target.status === "CANCELLED") return s;
+
+          const pendingAmt = target.pendingAmount ?? 0;
+
+          const updatedSuppliers = s.suppliers.map((sup) => {
+            if (sup.id === target.supplierId || sup.name === target.supplier) {
+              return {
+                ...sup,
+                currentPayable: Math.max(0, sup.currentPayable - pendingAmt),
+              };
+            }
+            return sup;
+          });
+
+          const updatedPurchases = s.purchases.map((p) =>
+            p.id === purchaseId ? { ...p, status: "CANCELLED" as const } : p
+          );
+
+          return {
+            ...s,
+            purchases: updatedPurchases,
+            suppliers: updatedSuppliers,
+          };
+        });
+
+        // Persist cancellation to backend
+        try {
+          await fetch(getApiUrl("/api/purchase/cancel"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              userId: state.session?.salesmanId || "admin",
+              purchaseId,
+              reason: reason || "Cancelled from purchase management",
+            }),
+          });
+          await syncWithServer();
+        } catch (e) {
+          console.warn("Backend purchase cancellation failed:", e);
         }
       },
       allocate: async (a) => {
@@ -671,7 +764,7 @@ export function mainStock(s: AppState, date = s.today) {
   const incoming: StockMap = {};
   const allocated: StockMap = {};
   const returned: StockMap = {};
-  for (const pu of s.purchases.filter((x) => x.date === date))
+  for (const pu of s.purchases.filter((x) => x.date === date && x.status !== "CANCELLED" && (x.status === "CONFIRMED" || !x.status)))
     for (const it of pu.items) add(incoming, it.productId, it.verifiedQty ?? (it as any).qty ?? 0);
   for (const al of s.allocations.filter((x) => x.date === date))
     for (const it of al.items) add(allocated, it.productId, it.qty);
@@ -857,8 +950,8 @@ export function cashFlowSummary(s: AppState, date = s.today) {
 
   const currentCash = openingCash + actualCollections + otherInflows - supplierPayments - expenses;
 
-  // Purchases today
-  const todayPurchases = (s.purchases || []).filter((p) => p.date === date);
+  // Purchases today (excluding cancelled)
+  const todayPurchases = (s.purchases || []).filter((p) => p.date === date && p.status !== "CANCELLED");
   const purchaseValue = todayPurchases.reduce((sum, p) => sum + p.total, 0);
   const purchasePaid = todayPurchases.reduce((sum, p) => sum + (p.paidAmount ?? 0), 0);
   const purchasePending = purchaseValue - purchasePaid;

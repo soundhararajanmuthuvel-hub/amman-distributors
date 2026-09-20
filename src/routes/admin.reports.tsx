@@ -15,14 +15,18 @@ import { TrendingUp, TrendingDown, Minus } from "lucide-react";
 
 export const Route = createFileRoute("/admin/reports")({ component: Reports });
 
-type Tab = "sales" | "cashflow" | "prices" | "suppliers" | "products" | "salesmen" | "outstanding";
+type Tab = "purchases" | "sales" | "cashflow" | "prices" | "suppliers" | "products" | "salesmen" | "outstanding";
 
 function Reports() {
   const { state } = useStore();
-  const [tab, setTab] = useState<Tab>("sales");
+  const [tab, setTab] = useState<Tab>("purchases");
 
   const sales = state.sales.filter((s) => s.date === state.today);
   const cf = cashFlowSummary(state, state.today);
+
+  // Active confirmed purchases
+  const validPurchases = (state.purchases || []).filter((p) => p.status !== "CANCELLED");
+  const todayPurchases = validPurchases.filter((p) => p.date === state.today);
 
   const byProduct = state.products.map((p) => {
     let qty = 0;
@@ -42,6 +46,7 @@ function Reports() {
         value={tab}
         onChange={setTab}
         options={[
+          { value: "purchases", label: "Purchases & Inward" },
           { value: "sales", label: "Sales" },
           { value: "cashflow", label: "Cash Flow" },
           { value: "prices", label: "Price History" },
@@ -51,6 +56,103 @@ function Reports() {
           { value: "outstanding", label: "Customer Dues" },
         ]}
       />
+
+      {tab === "purchases" && (
+        <div className="space-y-3">
+          <Card className="space-y-2">
+            <SectionTitle>Today's Dairy Stock Inward</SectionTitle>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-center my-2">
+              <div className="rounded-xl bg-primary/10 p-2.5">
+                <span className="text-[10px] uppercase font-bold text-muted-foreground block">Inward Crates</span>
+                <span className="text-lg font-black text-primary">
+                  {todayPurchases.reduce((acc, p) => acc + (p.cratesTotal || 0), 0)}
+                </span>
+              </div>
+              <div className="rounded-xl bg-primary/10 p-2.5">
+                <span className="text-[10px] uppercase font-bold text-muted-foreground block">Loose Packets</span>
+                <span className="text-lg font-black text-primary">
+                  {todayPurchases.reduce((acc, p) => acc + (p.packetsTotal || 0), 0)}
+                </span>
+              </div>
+              <div className="rounded-xl bg-primary/10 p-2.5">
+                <span className="text-[10px] uppercase font-bold text-muted-foreground block">Total Pieces</span>
+                <span className="text-lg font-black text-foreground">
+                  {todayPurchases.reduce((acc, p) => acc + (p.piecesTotal || 0), 0)}
+                </span>
+              </div>
+              <div className="rounded-xl bg-primary/10 p-2.5">
+                <span className="text-[10px] uppercase font-bold text-muted-foreground block">Total Volume</span>
+                <span className="text-lg font-black text-foreground">
+                  {todayPurchases.reduce((acc, p) => acc + (p.volumeWeightTotal || 0), 0).toFixed(2)} L/KG
+                </span>
+              </div>
+            </div>
+
+            <Row left="Total Purchase Invoices Today" right={todayPurchases.length} />
+            <Row left="Gross Purchase Value" right={money(todayPurchases.reduce((acc, p) => acc + p.total, 0))} strong />
+            <Row left="Paid Outflow (Cash / Bank)" right={money(todayPurchases.reduce((acc, p) => acc + (p.paidAmount || 0), 0))} className="text-danger" />
+            <Row left="Pending Supplier Payable" right={money(todayPurchases.reduce((acc, p) => acc + (p.pendingAmount || 0), 0))} className="text-warning font-bold" />
+          </Card>
+
+          {/* Supplier-Wise Purchases */}
+          <Card className="space-y-3">
+            <SectionTitle>Supplier-Wise Purchases</SectionTitle>
+            {state.suppliers.map((sup) => {
+              const supBills = validPurchases.filter((p) => p.supplierId === sup.id || p.supplier === sup.name);
+              const totalVal = supBills.reduce((acc, p) => acc + p.total, 0);
+              const totalPcs = supBills.reduce((acc, p) => acc + (p.piecesTotal || 0), 0);
+
+              if (supBills.length === 0 && sup.currentPayable === 0) return null;
+
+              return (
+                <div key={sup.id} className="flex items-center justify-between rounded-xl border border-border p-3 text-xs">
+                  <div>
+                    <p className="font-bold text-foreground text-sm">{sup.name}</p>
+                    <p className="text-muted-foreground">{supBills.length} invoices · {totalPcs} units inwarded</p>
+                  </div>
+                  <div className="text-right">
+                    <span className="font-bold text-foreground text-sm block">{money(totalVal)}</span>
+                    <span className="text-warning font-semibold text-[11px]">Due: {money(sup.currentPayable)}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </Card>
+
+          {/* Mixed GST Breakdown */}
+          <Card className="space-y-2 text-xs">
+            <SectionTitle>GST Purchase Breakdown (0% vs 5% Tax)</SectionTitle>
+            <Row
+              left="Taxable (0% Milk Products)"
+              right={money(
+                todayPurchases.reduce((sum, p) => {
+                  const zeroItems = p.items.filter((it) => (it.gstRate ?? it.gstPercent ?? 0) === 0);
+                  return sum + zeroItems.reduce((acc, it) => acc + (it.taxableAmount || it.billQty * it.rate), 0);
+                }, 0)
+              )}
+            />
+            <Row
+              left="Taxable (5% Curd & Bread Products)"
+              right={money(
+                todayPurchases.reduce((sum, p) => {
+                  const fiveItems = p.items.filter((it) => (it.gstRate ?? it.gstPercent ?? 0) === 5);
+                  return sum + fiveItems.reduce((acc, it) => acc + (it.taxableAmount || it.billQty * it.rate), 0);
+                }, 0)
+              )}
+            />
+            <Row
+              left="CGST Total Inward"
+              right={money(todayPurchases.reduce((acc, p) => acc + (p.cgstTotal || 0), 0))}
+              className="text-primary font-bold"
+            />
+            <Row
+              left="SGST Total Inward"
+              right={money(todayPurchases.reduce((acc, p) => acc + (p.sgstTotal || 0), 0))}
+              className="text-primary font-bold"
+            />
+          </Card>
+        </div>
+      )}
 
       {tab === "sales" && (
         <Card>

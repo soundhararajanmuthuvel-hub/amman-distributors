@@ -65,6 +65,12 @@ const p = (
   sku: string,
   supplierId = "sup1",
   minStock = 15,
+  piecesPerCrate = 1,
+  unitVolume = 0,
+  unitWeight = 0,
+  hsnCode = "",
+  gstPercent = 0,
+  barcode = ""
 ): Product => ({
   id,
   name,
@@ -77,10 +83,33 @@ const p = (
   sku,
   supplierId,
   minStock,
+  piecesPerCrate,
+  unitVolume,
+  unitWeight,
+  hsnCode,
+  gstPercent,
+  barcode,
   active: true,
 });
 
 export const seedSuppliers: Supplier[] = [
+  {
+    id: "sup_vethaa",
+    name: "SRI VETHAA DAIRY PRIVATE LIMITED",
+    code: "SUP-VET",
+    phone: "6379127253",
+    altPhone: "04143-222333",
+    address: "SF147/2A2, 147/3A, 148/15A, Nagar Village, Virudhachalam, Ulundurpet, Kallakurichi, Tamil Nadu 606107",
+    billingAddress: "Amman Milk Agency - Kumbakonam, 188/6B Subasri Nagar, Koranattukaru, Poombukar Main Road, Kumbakonam, Tamil Nadu 612001",
+    deliveryAddress: "Amman Milk Agency - Kumbakonam, 188/6B Subasri Nagar, Koranattukaru, Poombukar Main Road, Kumbakonam, Tamil Nadu 612001",
+    gstin: "33ABLCS8843GZZY",
+    paymentTerms: "Weekly Net 7",
+    openingBalance: 32568.27,
+    currentPayable: 32568.27,
+    lastPurchaseDate: "2026-09-19",
+    lastPurchaseAmount: 61807.00,
+    active: true,
+  },
   {
     id: "sup1",
     name: "Amman Dairy Plant",
@@ -121,18 +150,38 @@ export const seedSuppliers: Supplier[] = [
 ];
 
 export const seedProducts: Product[] = [
-  p("p1", "Milk 100 ml", "Milk", "100 ml", "pkt", 6, 5.4, 4.8, "SKU-M100", "sup1", 30),
-  p("p2", "Milk 200 ml", "Milk", "200 ml", "pkt", 11, 10, 8.8, "SKU-M200", "sup1", 40),
-  p("p3", "Milk 500 ml", "Milk", "500 ml", "pkt", 26, 24, 21.5, "SKU-M500", "sup1", 50),
-  p("p4", "Milk 1 L", "Milk", "1 L", "pkt", 54, 50, 45.0, "SKU-M1000", "sup1", 40),
-  p("p5", "Toned Milk 1 L", "Milk", "1 L", "pkt", 50, 46, 41.0, "SKU-TM1000", "sup1", 20),
-  p("p6", "Curd 500 g", "Curd", "500 g", "cup", 30, 27, 23.5, "SKU-C500", "sup1", 25),
-  p("p7", "Curd 1 kg", "Curd", "1 kg", "pack", 58, 53, 47.0, "SKU-C1000", "sup1", 15),
-  p("p8", "Butter Milk 200 ml", "Beverage", "200 ml", "pkt", 10, 9, 7.5, "SKU-BM200", "sup1", 30),
-  p("p9", "Paneer 200 g", "Paneer", "200 g", "pack", 95, 88, 76.0, "SKU-PAN200", "sup3", 10),
-  p("p10", "Ghee 500 ml", "Ghee", "500 ml", "jar", 320, 300, 260.0, "SKU-GH500", "sup3", 5),
-  p("p11", "Flavoured Milk 180 ml", "Beverage", "180 ml", "bottle", 25, 22, 18.0, "SKU-FM180", "sup2", 20),
-  p("p12", "Butter 100 g", "Butter", "100 g", "pack", 60, 55, 48.0, "SKU-BUT100", "sup3", 10),
+  // --- Sri Vethaa Dairy Real Products (from actual invoice UP/20989/26-27) ---
+  p("prd_vet_1", "Cow Milk 6000 ML", "Milk", "6000 ml", "can", 380, 360, 348.00, "VET-CM6000", "sup_vethaa", 5, 1, 6.000, 0, "04012000", 0),
+  p("prd_vet_2", "Cow Milk 500 ML", "Milk", "500 ml", "pkt", 32, 31, 30.00, "VET-CM500", "sup_vethaa", 40, 24, 0.500, 0, "04012000", 0),
+  p("prd_vet_3", "TM 450 ML", "Milk", "450 ml", "pkt", 29, 28, 27.00, "VET-TM450", "sup_vethaa", 30, 24, 0.450, 0, "04012000", 0),
+  p("prd_vet_4", "SM 500 ML", "Milk", "500 ml", "pkt", 36, 35, 34.00, "VET-SM500", "sup_vethaa", 25, 24, 0.500, 0, "04012000", 0),
+  p("prd_vet_5", "FCM 3000 ML", "Milk", "3000 ml", "pkt", 220, 214, 208.00, "VET-FCM3000", "sup_vethaa", 15, 4, 3.000, 0, "04012000", 0),
+  p("prd_vet_6", "FCM 1000 ML", "Milk", "1000 ml", "pkt", 76, 74, 72.00, "VET-FCM1000", "sup_vethaa", 30, 12, 1.000, 0, "04012000", 0),
+  p("prd_vet_7", "FCM 500 ML", "Milk", "500 ml", "pkt", 40, 39, 38.00, "VET-FCM500", "sup_vethaa", 40, 24, 0.500, 0, "04012000", 0),
+  p("prd_vet_8", "FCM 105 ML", "Milk", "105 ml", "pkt", 9, 8.5, 8.00, "VET-FCM105", "sup_vethaa", 100, 72, 0.105, 0, "04012000", 0),
+  p("prd_vet_9", "TEA EXPERT 1000 ML", "Milk", "1000 ml", "pkt", 72, 70, 68.00, "VET-TE1000", "sup_vethaa", 20, 12, 1.000, 0, "04012000", 0),
+  p("prd_vet_10", "TEA EXPERT 220 ML", "Milk", "220 ml", "pkt", 16, 15.5, 15.00, "VET-TE220", "sup_vethaa", 50, 48, 0.220, 0, "04012000", 0),
+  p("prd_vet_11", "DTM CURD 3 KG", "Curd", "3 kg", "bucket", 200, 190, 182.86, "VET-DTMC3K", "sup_vethaa", 10, 4, 0, 3.000, "04039010", 5),
+  p("prd_vet_12", "CURD 450 ML", "Curd", "450 ml", "pkt", 38, 36, 34.29, "VET-C450", "sup_vethaa", 30, 26, 0.450, 0, "04039010", 5),
+  p("prd_vet_13", "CURD 105 GM", "Curd", "105 g", "cup", 9, 8, 7.62, "VET-C105", "sup_vethaa", 50, 84, 0, 0.105, "04039010", 5),
+  p("prd_vet_14", "Milmoraa Skim Curd 110 GM", "Curd", "110 g", "pkt", 7, 6.2, 5.71, "VET-MSC110", "sup_vethaa", 40, 84, 0, 0.110, "04039010", 5),
+  p("prd_vet_15", "CUP CURD 75 GM", "Curd", "75 g", "cup", 9, 8.2, 7.62, "VET-CC75", "sup_vethaa", 20, 12, 0, 0.075, "04039010", 5),
+  p("prd_vet_16", "CUP CURD 165 GM", "Curd", "165 g", "cup", 16, 15, 14.29, "VET-CC165", "sup_vethaa", 20, 6, 0, 0.165, "04039010", 5),
+  p("prd_vet_17", "BREAD 300G", "Bakery", "300 g", "pack", 38, 35, 33.33, "VET-BR300", "sup_vethaa", 10, 1, 0, 0.300, "190590", 5),
+
+  // Standard Amman Distributors products
+  p("p1", "Milk 100 ml", "Milk", "100 ml", "pkt", 6, 5.4, 4.8, "SKU-M100", "sup1", 30, 80, 0.100, 0, "04012000", 0),
+  p("p2", "Milk 200 ml", "Milk", "200 ml", "pkt", 11, 10, 8.8, "SKU-M200", "sup1", 40, 48, 0.200, 0, "04012000", 0),
+  p("p3", "Milk 500 ml", "Milk", "500 ml", "pkt", 26, 24, 21.5, "SKU-M500", "sup1", 50, 24, 0.500, 0, "04012000", 0),
+  p("p4", "Milk 1 L", "Milk", "1 L", "pkt", 54, 50, 45.0, "SKU-M1000", "sup1", 40, 12, 1.000, 0, "04012000", 0),
+  p("p5", "Toned Milk 1 L", "Milk", "1 L", "pkt", 50, 46, 41.0, "SKU-TM1000", "sup1", 20, 12, 1.000, 0, "04012000", 0),
+  p("p6", "Curd 500 g", "Curd", "500 g", "cup", 30, 27, 23.5, "SKU-C500", "sup1", 25, 24, 0, 0.500, "04039010", 5),
+  p("p7", "Curd 1 kg", "Curd", "1 kg", "pack", 58, 53, 47.0, "SKU-C1000", "sup1", 15, 12, 0, 1.000, "04039010", 5),
+  p("p8", "Butter Milk 200 ml", "Beverage", "200 ml", "pkt", 10, 9, 7.5, "SKU-BM200", "sup1", 30, 48, 0.200, 0, "04012000", 0),
+  p("p9", "Paneer 200 g", "Paneer", "200 g", "pack", 95, 88, 76.0, "SKU-PAN200", "sup3", 10, 20, 0, 0.200, "04061000", 5),
+  p("p10", "Ghee 500 ml", "Ghee", "500 ml", "jar", 320, 300, 260.0, "SKU-GH500", "sup3", 5, 12, 0.500, 0, "04059020", 12),
+  p("p11", "Flavoured Milk 180 ml", "Beverage", "180 ml", "bottle", 25, 22, 18.0, "SKU-FM180", "sup2", 20, 24, 0.180, 0, "04029990", 12),
+  p("p12", "Butter 100 g", "Butter", "100 g", "pack", 60, 55, 48.0, "SKU-BUT100", "sup3", 10, 50, 0, 0.100, "04051000", 12),
 ];
 
 export const seedSalesmen: Salesman[] = [

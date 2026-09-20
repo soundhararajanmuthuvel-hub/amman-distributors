@@ -8,6 +8,7 @@ import {
   customerProductPrices,
   purchaseInvoices,
   purchaseInvoiceItems,
+  purchasePhysicalVerifications,
   allocations,
   allocationItems,
   stockMovements,
@@ -488,31 +489,104 @@ export const getPurchasesService = async () => {
   if (!db) return [];
   const invoices = await db.select().from(purchaseInvoices).orderBy(desc(purchaseInvoices.createdAt));
   const items = await db.select().from(purchaseInvoiceItems);
+  const verifications = await db.select().from(purchasePhysicalVerifications);
 
   return invoices.map((inv) => {
     const invItems = items
       .filter((it) => it.purchaseId === inv.id)
       .map((it) => ({
         productId: it.productId,
+        crateQuantity: it.crateQuantity ?? 0,
+        packetQuantity: it.packetQuantity ?? 0,
+        totalPieces: it.totalPieces ?? it.billQty ?? 0,
+        volumeWeight: Number(it.volumeWeight ?? 0),
         billQty: it.billQty,
         verifiedQty: it.verifiedQty,
         rate: Number(it.rate),
         mrp: Number(it.mrp),
-        gstPercent: Number(it.gstPercent),
+        hsnCode: it.hsnCode || undefined,
+        gstRate: Number(it.gstRate ?? it.gstPercent ?? 0),
+        gstPercent: Number(it.gstPercent ?? 0),
+        taxableAmount: Number(it.taxableAmount ?? 0),
+        cgstAmount: Number(it.cgstAmount ?? 0),
+        sgstAmount: Number(it.sgstAmount ?? 0),
+        igstAmount: Number(it.igstAmount ?? 0),
+        lineTotal: Number(it.lineTotal ?? 0),
       }));
+
+    const invVerifications = verifications
+      .filter((v) => v.purchaseInvoiceId === inv.id)
+      .map((v) => ({
+        id: v.id,
+        purchaseInvoiceId: v.purchaseInvoiceId,
+        productId: v.productId,
+        expectedCrates: v.expectedCrates,
+        expectedPackets: v.expectedPackets,
+        expectedPieces: v.expectedPieces,
+        expectedVolumeWeight: Number(v.expectedVolumeWeight),
+        actualCrates: v.actualCrates,
+        actualPackets: v.actualPackets,
+        actualPieces: v.actualPieces,
+        actualVolumeWeight: Number(v.actualVolumeWeight),
+        differencePieces: v.differencePieces,
+        differenceVolumeWeight: Number(v.differenceVolumeWeight),
+        status: v.status as "MATCHED" | "SHORTAGE" | "EXCESS",
+        remarks: v.remarks || undefined,
+        verifiedBy: v.verifiedBy || undefined,
+        verifiedAt: v.verifiedAt ? new Date(v.verifiedAt).toISOString() : undefined,
+      }));
+
     return {
       id: inv.id,
       date: String(inv.date),
       supplierId: inv.supplierId || undefined,
       supplier: inv.supplier,
       billNo: inv.billNo,
-      items: invItems,
+      invoiceNumber: inv.invoiceNumber || inv.billNo,
+      poNumber: inv.poNumber || undefined,
+      route: inv.route || undefined,
+      subRoute: inv.subRoute || undefined,
+      session: inv.session,
+      vehicleNumber: inv.vehicleNumber || undefined,
+      driverName: inv.driverName || undefined,
+      salesmanName: inv.salesmanName || undefined,
+      billingAddress: inv.billingAddress || undefined,
+      deliveryAddress: inv.deliveryAddress || undefined,
+      supplierAddress: inv.supplierAddress || undefined,
+      supplierGstin: inv.supplierGstin || undefined,
+      supplierMobile: inv.supplierMobile || undefined,
+      notes: inv.notes || undefined,
+      status: inv.status,
+      cratesTotal: inv.cratesTotal ?? 0,
+      packetsTotal: inv.packetsTotal ?? 0,
+      piecesTotal: inv.piecesTotal ?? 0,
+      volumeWeightTotal: Number(inv.volumeWeightTotal ?? 0),
+      taxableTotal: Number(inv.taxableTotal ?? 0),
+      cgstTotal: Number(inv.cgstTotal ?? 0),
+      sgstTotal: Number(inv.sgstTotal ?? 0),
+      igstTotal: Number(inv.igstTotal ?? 0),
+      roundOff: Number(inv.roundOff ?? 0),
       total: Number(inv.total),
       paidAmount: Number(inv.paidAmount),
       pendingAmount: Number(inv.pendingAmount),
       paymentStatus: inv.paymentStatus,
       paymentMode: inv.paymentMode || "cash",
       billPhoto: inv.billPhoto || undefined,
+      // Page 2 Account Information
+      accountOpBalance: Number(inv.accountOpBalance ?? 0),
+      accountSales: Number(inv.accountSales ?? 0),
+      accountClBalance: Number(inv.accountClBalance ?? 0),
+      accountLastRecDate: inv.accountLastRecDate ? String(inv.accountLastRecDate) : undefined,
+      accountLastRecAmount: Number(inv.accountLastRecAmount ?? 0),
+      accountLastCrateDate: inv.accountLastCrateDate ? String(inv.accountLastCrateDate) : undefined,
+      accountLastCrateNos: inv.accountLastCrateNos ?? 0,
+      accountLoanBalance: Number(inv.accountLoanBalance ?? 0),
+      // Discrepancy & Verification
+      discrepancyStatus: inv.discrepancyStatus as "NONE" | "DETECTED" | "RESOLVED" | undefined,
+      discrepancyAction: inv.discrepancyAction || undefined,
+      discrepancyNotes: inv.discrepancyNotes || undefined,
+      items: invItems,
+      physicalVerifications: invVerifications,
       verifiedBy: inv.verifiedBy || undefined,
       verifiedAt: inv.verifiedAt ? new Date(inv.verifiedAt).toISOString() : undefined,
     };
@@ -526,24 +600,84 @@ export const addPurchaseService = async (
     supplierId?: string;
     supplier: string;
     billNo: string;
-    items: { productId: string; billQty: number; verifiedQty: number; rate: number; mrp?: number; gstPercent?: number }[];
+    invoiceNumber?: string;
+    poNumber?: string;
+    route?: string;
+    subRoute?: string;
+    session?: "MORNING" | "EVENING" | "OTHER";
+    vehicleNumber?: string;
+    driverName?: string;
+    salesmanName?: string;
+    billingAddress?: string;
+    deliveryAddress?: string;
+    supplierAddress?: string;
+    supplierGstin?: string;
+    supplierMobile?: string;
+    notes?: string;
+    status?: "DRAFT" | "BILL_UPLOADED" | "DATA_ENTERED" | "VERIFICATION_PENDING" | "PHYSICAL_COUNT_PENDING" | "READY_TO_CONFIRM" | "CONFIRMED";
+    items: {
+      productId: string;
+      crateQuantity?: number;
+      packetQuantity?: number;
+      totalPieces?: number;
+      volumeWeight?: number;
+      billQty: number;
+      verifiedQty: number;
+      rate: number;
+      mrp?: number;
+      hsnCode?: string;
+      gstRate?: number;
+      gstPercent?: number;
+    }[];
+    cratesTotal?: number;
+    packetsTotal?: number;
+    piecesTotal?: number;
+    volumeWeightTotal?: number;
+    taxableTotal?: number;
+    cgstTotal?: number;
+    sgstTotal?: number;
+    igstTotal?: number;
+    roundOff?: number;
     total: number;
     paidAmount?: number;
     paymentMode?: "cash" | "upi" | "bank" | "other";
     billPhoto?: string;
+    accountOpBalance?: number;
+    accountSales?: number;
+    accountClBalance?: number;
+    accountLastRecDate?: string;
+    accountLastRecAmount?: number;
+    accountLastCrateDate?: string;
+    accountLastCrateNos?: number;
+    accountLoanBalance?: number;
+    discrepancyStatus?: "NONE" | "DETECTED" | "RESOLVED";
+    discrepancyAction?: string;
+    discrepancyNotes?: string;
+    physicalVerifications?: {
+      productId: string;
+      expectedCrates: number;
+      expectedPackets: number;
+      expectedPieces: number;
+      expectedVolumeWeight: number;
+      actualCrates: number;
+      actualPackets: number;
+      actualPieces: number;
+      actualVolumeWeight: number;
+      differencePieces: number;
+      differenceVolumeWeight: number;
+      status: "MATCHED" | "SHORTAGE" | "EXCESS";
+      remarks?: string;
+    }[];
     clientTransactionId?: string;
   }
 ) => {
   if (!db) return;
   const purchaseId = `pur_${Date.now()}`;
-  const paidAmount = Number(pu.paidAmount ?? 0);
-  const pendingAmount = Math.max(0, pu.total - paidAmount);
-  const paymentStatus: "paid" | "partial" | "pending" =
-    paidAmount >= pu.total ? "paid" : paidAmount > 0 ? "partial" : "pending";
-  const paymentMode = pu.paymentMode || "cash";
+  const isConfirmed = pu.status === undefined || pu.status === "CONFIRMED";
+  const purchaseStatus = pu.status || "CONFIRMED";
 
-  // Execute purchase entry, price comparison, stock movement, supplier balance and cash flow inside a single atomic MySQL Transaction
-  await db.transaction(async (tx) => {
+  // Execute purchase entry, tax calculations, stock inward, supplier balance and cash flow inside a single atomic MySQL Transaction
+  return await db.transaction(async (tx) => {
     // 1. Idempotency check
     if (pu.clientTransactionId) {
       const existing = await tx
@@ -558,156 +692,446 @@ export const addPurchaseService = async (
 
     // 2. Resolve or find supplier
     let supplierId = pu.supplierId;
-    if (!supplierId) {
+    let supplierRecord: any = null;
+    if (supplierId) {
+      const supMatch = await tx.select().from(suppliers).where(eq(suppliers.id, supplierId)).limit(1);
+      if (supMatch.length > 0 && supMatch[0]) {
+        supplierRecord = supMatch[0];
+      }
+    }
+
+    if (!supplierRecord) {
       const supMatch = await tx.select().from(suppliers).where(eq(suppliers.name, pu.supplier)).limit(1);
       if (supMatch.length > 0 && supMatch[0]) {
         supplierId = supMatch[0].id;
+        supplierRecord = supMatch[0];
       } else {
-        supplierId = `sup_${Date.now()}`;
+        supplierId = supplierId || `sup_${Date.now()}`;
         await tx.insert(suppliers).values({
           id: supplierId,
           name: pu.supplier,
           code: `SUP-${pu.supplier.slice(0, 3).toUpperCase()}`,
-          phone: "98400 00000",
-          openingBalance: "0.00",
-          currentPayable: "0.00",
+          phone: pu.supplierMobile || "98400 00000",
+          address: pu.supplierAddress || null,
+          billingAddress: pu.billingAddress || null,
+          deliveryAddress: pu.deliveryAddress || null,
+          gstin: pu.supplierGstin || null,
+          openingBalance: String(pu.accountOpBalance ?? 0),
+          currentPayable: String(pu.accountOpBalance ?? 0),
           active: true,
         });
+        const created = await tx.select().from(suppliers).where(eq(suppliers.id, supplierId)).limit(1);
+        supplierRecord = created[0];
       }
     }
 
-    // 3. Insert Purchase Invoice
+    // 3. Duplicate protection check: Supplier + Invoice Number
+    const duplicateCheck = await tx
+      .select()
+      .from(purchaseInvoices)
+      .where(
+        and(
+          eq(purchaseInvoices.supplierId, supplierId!),
+          eq(purchaseInvoices.billNo, pu.billNo),
+          sql`${purchaseInvoices.status} != 'CANCELLED'`
+        )
+      )
+      .limit(1);
+
+    if (duplicateCheck.length > 0) {
+      throw new Error("DUPLICATE_INVOICE: An invoice with number " + pu.billNo + " already exists for " + pu.supplier);
+    }
+
+    // 4. Server-Side Calculations: Recalculate and verify line totals & GST
+    const catalogProducts = await tx.select().from(products);
+    const catalogMap = new Map(catalogProducts.map((p) => [p.id, p]));
+
+    // Check if inter-state (Supplier GSTIN starts with a different state code than buyer 33)
+    const supplierGstin = pu.supplierGstin || supplierRecord?.gstin || "";
+    const isInterState = supplierGstin.length >= 2 && !supplierGstin.startsWith("33");
+
+    let calculatedSubtotal = 0;
+    let calculatedTaxableTotal = 0;
+    let calculatedCgstTotal = 0;
+    let calculatedSgstTotal = 0;
+    let calculatedIgstTotal = 0;
+    let totalCrates = 0;
+    let totalPackets = 0;
+    let totalPieces = 0;
+    let totalVolumeWeight = 0;
+
+    const processedItems = pu.items.map((it) => {
+      const prod = catalogMap.get(it.productId);
+      const piecesPerCrate = prod?.piecesPerCrate ?? 1;
+      const crates = it.crateQuantity ?? 0;
+      const packets = it.packetQuantity ?? 0;
+      const pieces = it.totalPieces ?? crates * piecesPerCrate + packets;
+      const verifiedPieces = it.verifiedQty ?? pieces;
+
+      const unitVol = Number(prod?.unitVolume ?? 0);
+      const unitWt = Number(prod?.unitWeight ?? 0);
+      const factor = unitVol > 0 ? unitVol : unitWt > 0 ? unitWt : 1;
+      const volWt = it.volumeWeight ?? Math.round(pieces * factor * 1000) / 1000;
+
+      const unitRate = Number(it.rate);
+      const lineTaxable = Math.round(pieces * unitRate * 100) / 100;
+      const gstRate = Number(it.gstRate ?? it.gstPercent ?? prod?.gstPercent ?? 0);
+
+      let cgst = 0;
+      let sgst = 0;
+      let igst = 0;
+
+      if (gstRate > 0) {
+        calculatedTaxableTotal += lineTaxable;
+        if (isInterState) {
+          igst = Math.round(((lineTaxable * gstRate) / 100) * 100) / 100;
+          calculatedIgstTotal += igst;
+        } else {
+          cgst = Math.round(((lineTaxable * (gstRate / 2)) / 100) * 100) / 100;
+          sgst = Math.round(((lineTaxable * (gstRate / 2)) / 100) * 100) / 100;
+          calculatedCgstTotal += cgst;
+          calculatedSgstTotal += sgst;
+        }
+      }
+
+      const lineTot = Math.round((lineTaxable + cgst + sgst + igst) * 100) / 100;
+      calculatedSubtotal += lineTaxable;
+      totalCrates += crates;
+      totalPackets += packets;
+      totalPieces += pieces;
+      totalVolumeWeight += volWt;
+
+      return {
+        ...it,
+        crateQuantity: crates,
+        packetQuantity: packets,
+        totalPieces: pieces,
+        verifiedQty: verifiedPieces,
+        volumeWeight: volWt,
+        rate: unitRate,
+        hsnCode: it.hsnCode || prod?.hsnCode || "",
+        gstRate,
+        gstPercent: gstRate,
+        taxableAmount: lineTaxable,
+        cgstAmount: cgst,
+        sgstAmount: sgst,
+        igstAmount: igst,
+        lineTotal: lineTot,
+      };
+    });
+
+    const taxTotal = Math.round((calculatedCgstTotal + calculatedSgstTotal + calculatedIgstTotal) * 100) / 100;
+    const computedUnrounded = Math.round((calculatedSubtotal + taxTotal) * 100) / 100;
+    const roundOff = pu.roundOff !== undefined ? Number(pu.roundOff) : Math.round((Math.round(computedUnrounded) - computedUnrounded) * 100) / 100;
+    const finalInvoiceGrandTotal = Math.round((computedUnrounded + roundOff) * 100) / 100;
+
+    const paidAmount = Number(pu.paidAmount ?? 0);
+    const pendingAmount = Math.max(0, finalInvoiceGrandTotal - paidAmount);
+    const paymentStatus: "paid" | "partial" | "pending" =
+      paidAmount >= finalInvoiceGrandTotal ? "paid" : paidAmount > 0 ? "partial" : "pending";
+    const paymentMode = pu.paymentMode || "cash";
+
+    // 5. Insert Purchase Invoice Header
     await tx.insert(purchaseInvoices).values({
       id: purchaseId,
       date: new Date(pu.date),
-      supplierId,
+      supplierId: supplierId!,
       supplier: pu.supplier,
       billNo: pu.billNo,
-      total: String(pu.total),
+      invoiceNumber: pu.invoiceNumber || pu.billNo,
+      poNumber: pu.poNumber || null,
+      route: pu.route || null,
+      subRoute: pu.subRoute || null,
+      session: pu.session || "MORNING",
+      vehicleNumber: pu.vehicleNumber || null,
+      driverName: pu.driverName || null,
+      salesmanName: pu.salesmanName || null,
+      billingAddress: pu.billingAddress || null,
+      deliveryAddress: pu.deliveryAddress || null,
+      supplierAddress: pu.supplierAddress || null,
+      supplierGstin: supplierGstin || null,
+      supplierMobile: pu.supplierMobile || null,
+      notes: pu.notes || null,
+      status: purchaseStatus,
+      cratesTotal: totalCrates,
+      packetsTotal: totalPackets,
+      piecesTotal: totalPieces,
+      volumeWeightTotal: String(totalVolumeWeight),
+      taxableTotal: String(calculatedTaxableTotal),
+      cgstTotal: String(calculatedCgstTotal),
+      sgstTotal: String(calculatedSgstTotal),
+      igstTotal: String(calculatedIgstTotal),
+      roundOff: String(roundOff),
+      total: String(finalInvoiceGrandTotal),
       paidAmount: String(paidAmount),
       pendingAmount: String(pendingAmount),
       paymentStatus,
       paymentMode,
       billPhoto: pu.billPhoto || null,
+      accountOpBalance: String(pu.accountOpBalance ?? 0),
+      accountSales: String(pu.accountSales ?? finalInvoiceGrandTotal),
+      accountClBalance: String(pu.accountClBalance ?? 0),
+      accountLastRecDate: pu.accountLastRecDate ? new Date(pu.accountLastRecDate) : null,
+      accountLastRecAmount: String(pu.accountLastRecAmount ?? 0),
+      accountLastCrateDate: pu.accountLastCrateDate ? new Date(pu.accountLastCrateDate) : null,
+      accountLastCrateNos: pu.accountLastCrateNos ?? 0,
+      accountLoanBalance: String(pu.accountLoanBalance ?? 0),
+      discrepancyStatus: pu.discrepancyStatus || "NONE",
+      discrepancyAction: pu.discrepancyAction || null,
+      discrepancyNotes: pu.discrepancyNotes || null,
       verifiedBy: userId,
       verifiedAt: new Date(),
       clientTransactionId: pu.clientTransactionId || null,
     });
 
-    // 4. Process each purchase item
-    for (const it of pu.items) {
-      const billRate = Number(it.rate);
-
-      // 4a. Insert invoice item
+    // 6. Insert Purchase Items & Process Stock/Price only if CONFIRMED
+    for (const it of processedItems) {
       await tx.insert(purchaseInvoiceItems).values({
         id: `pui_${purchaseId}_${it.productId}`,
         purchaseId,
         productId: it.productId,
+        crateQuantity: it.crateQuantity,
+        packetQuantity: it.packetQuantity,
+        totalPieces: it.totalPieces,
+        volumeWeight: String(it.volumeWeight),
         billQty: it.billQty,
         verifiedQty: it.verifiedQty,
-        rate: String(billRate),
+        rate: String(it.rate),
         mrp: String(it.mrp ?? 0),
-        gstPercent: String(it.gstPercent ?? 0),
+        hsnCode: it.hsnCode,
+        gstRate: String(it.gstRate),
+        gstPercent: String(it.gstPercent),
+        taxableAmount: String(it.taxableAmount),
+        cgstAmount: String(it.cgstAmount),
+        sgstAmount: String(it.sgstAmount),
+        igstAmount: String(it.igstAmount),
+        lineTotal: String(it.lineTotal),
       });
 
-      // 4b. Fetch previous confirmed purchase price for (supplierId, productId)
-      const prevPriceRow = await tx
-        .select()
-        .from(supplierProductPrices)
-        .where(and(eq(supplierProductPrices.supplierId, supplierId!), eq(supplierProductPrices.productId, it.productId)))
-        .orderBy(desc(supplierProductPrices.createdAt))
-        .limit(1);
+      if (isConfirmed) {
+        // 6a. Historical Price Comparison & History Entry
+        const prevPriceRow = await tx
+          .select()
+          .from(supplierProductPrices)
+          .where(and(eq(supplierProductPrices.supplierId, supplierId!), eq(supplierProductPrices.productId, it.productId)))
+          .orderBy(desc(supplierProductPrices.createdAt))
+          .limit(1);
 
-      let prevPrice = 0;
-      if (prevPriceRow.length > 0 && prevPriceRow[0]) {
-        prevPrice = Number(prevPriceRow[0].purchasePrice);
-      } else {
-        const prd = await tx.select().from(products).where(eq(products.id, it.productId)).limit(1);
-        prevPrice = prd[0] ? Number(prd[0].currentPurchasePrice) : 0;
-      }
+        let prevPrice = 0;
+        if (prevPriceRow.length > 0 && prevPriceRow[0]) {
+          prevPrice = Number(prevPriceRow[0].purchasePrice);
+        } else {
+          const prd = catalogMap.get(it.productId);
+          prevPrice = prd ? Number(prd.currentPurchasePrice) : 0;
+        }
 
-      const diffAmount = billRate - prevPrice;
-      const percentageChange = prevPrice > 0 ? ((billRate - prevPrice) / prevPrice) * 100 : 0;
+        const diffAmount = it.rate - prevPrice;
+        const percentageChange = prevPrice > 0 ? ((it.rate - prevPrice) / prevPrice) * 100 : 0;
 
-      // 4c. Insert into Supplier Product Price / Price History Ledger
-      await tx.insert(supplierProductPrices).values({
-        id: `spp_${purchaseId}_${it.productId}`,
-        supplierId: supplierId!,
-        productId: it.productId,
-        purchasePrice: String(billRate),
-        previousPrice: String(prevPrice),
-        diffAmount: String(diffAmount),
-        percentageChange: String(percentageChange),
-        invoiceId: purchaseId,
-        changedBy: userId,
-        effectiveDate: new Date(pu.date),
-      });
+        await tx.insert(supplierProductPrices).values({
+          id: `spp_${purchaseId}_${it.productId}`,
+          supplierId: supplierId!,
+          productId: it.productId,
+          purchasePrice: String(it.rate),
+          previousPrice: String(prevPrice),
+          diffAmount: String(diffAmount),
+          percentageChange: String(percentageChange),
+          invoiceId: purchaseId,
+          changedBy: userId,
+          effectiveDate: new Date(pu.date),
+        });
 
-      // 4d. Update Product Master currentPurchasePrice & primary supplier
-      await tx
-        .update(products)
-        .set({
-          currentPurchasePrice: String(billRate),
-          supplierId,
-        })
-        .where(eq(products.id, it.productId));
-
-      // 4e. Log positive stock movement into godown ledger
-      await tx.insert(stockMovements).values({
-        id: `stk_${purchaseId}_${it.productId}`,
-        productId: it.productId,
-        quantity: it.verifiedQty,
-        movementType: "PURCHASE",
-        sourceType: "purchase_invoices",
-        sourceId: purchaseId,
-        toLocation: "godown",
-        userId,
-      });
-    }
-
-    // 5. Update Supplier Payable (adds pending amount to outstanding)
-    if (pendingAmount > 0 && supplierId) {
-      const supRow = await tx.select().from(suppliers).where(eq(suppliers.id, supplierId)).limit(1);
-      if (supRow.length > 0 && supRow[0]) {
-        const updatedPayable = Number(supRow[0].currentPayable) + pendingAmount;
+        // 6b. Update Product Master current purchase price and primary supplier
         await tx
-          .update(suppliers)
-          .set({ currentPayable: String(updatedPayable) })
-          .where(eq(suppliers.id, supplierId));
+          .update(products)
+          .set({
+            currentPurchasePrice: String(it.rate),
+            supplierId: supplierId!,
+          })
+          .where(eq(products.id, it.productId));
+
+        // 6c. Inward stock into godown ledger with movementType: PURCHASE
+        await tx.insert(stockMovements).values({
+          id: `stk_${purchaseId}_${it.productId}`,
+          productId: it.productId,
+          quantity: it.verifiedQty,
+          movementType: "PURCHASE",
+          sourceType: "purchase_invoices",
+          sourceId: purchaseId,
+          fromLocation: "SUPPLIER",
+          toLocation: "godown",
+          userId,
+        });
       }
     }
 
-    // 6. Record Cash Outflow ONLY for actual amount paid
-    if (paidAmount > 0) {
-      const txId = `ctx_pur_${purchaseId}`;
-      await tx.insert(cashTransactions).values({
-        id: txId,
-        date: new Date(pu.date),
-        time: new Date().toTimeString().slice(0, 5),
-        type: "SUPPLIER_PAYMENT",
-        amount: String(paidAmount),
-        mode: paymentMode,
-        referenceId: purchaseId,
-        partyName: pu.supplier,
-        description: `Payment for Purchase Bill ${pu.billNo}`,
+    // 7. Insert Physical Verifications if present
+    if (pu.physicalVerifications && pu.physicalVerifications.length > 0) {
+      for (const pv of pu.physicalVerifications) {
+        await tx.insert(purchasePhysicalVerifications).values({
+          id: `ppv_${purchaseId}_${pv.productId}`,
+          purchaseInvoiceId: purchaseId,
+          productId: pv.productId,
+          expectedCrates: pv.expectedCrates,
+          expectedPackets: pv.expectedPackets,
+          expectedPieces: pv.expectedPieces,
+          expectedVolumeWeight: String(pv.expectedVolumeWeight),
+          actualCrates: pv.actualCrates,
+          actualPackets: pv.actualPackets,
+          actualPieces: pv.actualPieces,
+          actualVolumeWeight: String(pv.actualVolumeWeight),
+          differencePieces: pv.differencePieces,
+          differenceVolumeWeight: String(pv.differenceVolumeWeight),
+          status: pv.status,
+          remarks: pv.remarks || null,
+          verifiedBy: userId,
+        });
+      }
+    }
+
+    if (isConfirmed) {
+      // 8. Update Supplier Balance & Last Purchase stats
+      const currentSupPayable = Number(supplierRecord?.currentPayable ?? 0);
+      const newPayable = currentSupPayable + pendingAmount;
+      await tx
+        .update(suppliers)
+        .set({
+          currentPayable: String(newPayable),
+          lastPurchaseDate: new Date(pu.date),
+          lastPurchaseAmount: String(finalInvoiceGrandTotal),
+        })
+        .where(eq(suppliers.id, supplierId!));
+
+      // 9. Record Cash Outflow ONLY for the actual cash/UPI amount paid
+      if (paidAmount > 0) {
+        const txId = `ctx_pur_${purchaseId}`;
+        await tx.insert(cashTransactions).values({
+          id: txId,
+          date: new Date(pu.date),
+          time: new Date().toTimeString().slice(0, 5),
+          type: "SUPPLIER_PAYMENT",
+          amount: String(paidAmount),
+          mode: paymentMode,
+          referenceId: purchaseId,
+          partyName: pu.supplier,
+          description: `Payment for Purchase Invoice ${pu.billNo}`,
+          userId,
+        });
+      }
+
+      // 10. Log Audit Trail
+      await tx.insert(auditLogs).values({
+        id: `aud_${purchaseId}`,
         userId,
+        action: "PURCHASE_CONFIRMED",
+        entity: "purchase_invoices",
+        entityId: purchaseId,
+        newData: {
+          purchaseId,
+          billNo: pu.billNo,
+          supplier: pu.supplier,
+          total: finalInvoiceGrandTotal,
+          paidAmount,
+          pendingAmount,
+          itemsCount: processedItems.length,
+          status: purchaseStatus,
+        },
       });
     }
 
-    // 7. Log Audit Event
+    return {
+      purchaseId,
+      billNo: pu.billNo,
+      total: finalInvoiceGrandTotal,
+      paidAmount,
+      pendingAmount,
+      status: purchaseStatus,
+    };
+  });
+};
+
+export const cancelPurchaseService = async (
+  userId: string,
+  purchaseId: string,
+  reason?: string
+) => {
+  if (!db) return;
+
+  return await db.transaction(async (tx) => {
+    // 1. Fetch existing purchase invoice
+    const invRows = await tx
+      .select()
+      .from(purchaseInvoices)
+      .where(eq(purchaseInvoices.id, purchaseId))
+      .limit(1);
+
+    if (invRows.length === 0 || !invRows[0]) {
+      throw new Error("PURCHASE_NOT_FOUND");
+    }
+
+    const inv = invRows[0];
+    if (inv.status === "CANCELLED") {
+      throw new Error("PURCHASE_ALREADY_CANCELLED");
+    }
+
+    const wasConfirmed = inv.status === "CONFIRMED";
+
+    // 2. If previously confirmed, reverse the stock inward and supplier payable
+    if (wasConfirmed) {
+      const items = await tx
+        .select()
+        .from(purchaseInvoiceItems)
+        .where(eq(purchaseInvoiceItems.purchaseId, purchaseId));
+
+      for (const it of items) {
+        // Create reversal stock movement (ADJUSTMENT out of godown)
+        await tx.insert(stockMovements).values({
+          id: `stk_rev_${purchaseId}_${it.productId}`,
+          productId: it.productId,
+          quantity: -it.verifiedQty,
+          movementType: "ADJUSTMENT",
+          sourceType: "purchase_invoices",
+          sourceId: purchaseId,
+          fromLocation: "godown",
+          toLocation: "SUPPLIER",
+          userId,
+        });
+      }
+
+      // Reverse Supplier Payable
+      if (inv.supplierId && Number(inv.pendingAmount) > 0) {
+        const supRows = await tx.select().from(suppliers).where(eq(suppliers.id, inv.supplierId)).limit(1);
+        if (supRows.length > 0 && supRows[0]) {
+          const restoredPayable = Math.max(0, Number(supRows[0].currentPayable) - Number(inv.pendingAmount));
+          await tx
+            .update(suppliers)
+            .set({ currentPayable: String(restoredPayable) })
+            .where(eq(suppliers.id, inv.supplierId));
+        }
+      }
+    }
+
+    // 3. Update status to CANCELLED
+    await tx
+      .update(purchaseInvoices)
+      .set({ status: "CANCELLED" })
+      .where(eq(purchaseInvoices.id, purchaseId));
+
+    // 4. Record Audit Log
     await tx.insert(auditLogs).values({
-      id: `aud_${purchaseId}`,
+      id: `aud_cancel_${purchaseId}`,
       userId,
-      action: "PURCHASE_CONFIRMED",
+      action: "PURCHASE_CANCELLED",
       entity: "purchase_invoices",
       entityId: purchaseId,
       newData: {
-        ...pu,
-        paidAmount,
-        pendingAmount,
-        paymentStatus,
+        cancelledBy: userId,
+        reason: reason || "User cancelled purchase",
+        cancelledAt: new Date().toISOString(),
       },
     });
+
+    return { success: true, purchaseId, status: "CANCELLED" };
   });
 };
 
@@ -744,6 +1168,12 @@ export const addPurchase = createServerFn({ method: "POST" })
   .validator((d: { userId: string; purchase: Parameters<typeof addPurchaseService>[1] }) => d)
   .handler(async ({ data: payload }) => {
     return await addPurchaseService(payload.userId, payload.purchase);
+  });
+
+export const cancelPurchase = createServerFn({ method: "POST" })
+  .validator((d: { userId: string; purchaseId: string; reason?: string }) => d)
+  .handler(async ({ data: payload }) => {
+    return await cancelPurchaseService(payload.userId, payload.purchaseId, payload.reason);
   });
 
 export const updateCustomerProductPrice = createServerFn({ method: "POST" })

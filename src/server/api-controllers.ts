@@ -23,6 +23,7 @@ import {
   recordSaleService,
   allocateStockService,
   addPurchaseService,
+  cancelPurchaseService,
   addReturnService,
   getCustomerDashboardService,
   getDailyDutyStateService,
@@ -109,6 +110,11 @@ export const postApiAllocation = eventHandler(async (event) => {
 export const postApiPurchase = eventHandler(async (event) => {
   const body = (await readBody(event)) as { userId: string; purchase: any };
   return await addPurchaseService(body.userId, body.purchase);
+});
+
+export const postApiCancelPurchase = eventHandler(async (event) => {
+  const body = (await readBody(event)) as { userId: string; purchaseId: string; reason?: string };
+  return await cancelPurchaseService(body.userId, body.purchaseId, body.reason);
 });
 
 export const postApiReturn = eventHandler(async (event) => {

@@ -214,12 +214,76 @@ function AdminHome() {
       })()}
 
 
+      {/* Main Supplier Quick Overview: SRI VETHAA DAIRY PRIVATE LIMITED */}
+      {(() => {
+        const vethaa = state.suppliers.find((s) => s.id === "sup_vethaa" || s.name.includes("VETHAA"));
+        const vethaaPurchases = (state.purchases || []).filter(
+          (p) => (p.supplierId === vethaa?.id || p.supplier?.includes("VETHAA")) && p.status !== "CANCELLED"
+        );
+        const todayVethaa = vethaaPurchases.filter((p) => p.date === state.today);
+        const todayVal = todayVethaa.reduce((sum, p) => sum + p.total, 0);
+        const lastPurchase = vethaaPurchases[0];
+
+        return (
+          <Card className="border-primary/30 bg-primary/5 p-4 space-y-3">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-primary/20 pb-2.5">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-black uppercase tracking-wider text-primary">Main Supplier Status</span>
+                  <Pill tone="primary">Primary Dairy Partner</Pill>
+                </div>
+                <h3 className="text-base font-black text-foreground">{vethaa?.name || "SRI VETHAA DAIRY PRIVATE LIMITED"}</h3>
+                <p className="text-xs text-muted-foreground">GSTIN: {vethaa?.gstin || "33ABLCS8843GZZY"} · Kumbakonam Route</p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Link to="/admin/purchase">
+                  <Btn size="sm" variant="primary" className="gap-1.5 font-bold shadow-xs">
+                    <PackagePlus className="size-4" /> New Sri Vethaa Purchase
+                  </Btn>
+                </Link>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
+              <div className="rounded-xl bg-background/80 p-2.5 border border-border/60">
+                <span className="text-muted-foreground block text-[10px] uppercase font-bold">Today's Purchases</span>
+                <span className="text-base font-black text-foreground">{money(todayVal)}</span>
+                <span className="text-[10px] text-muted-foreground block">{todayVethaa.length} bills today</span>
+              </div>
+
+              <div className="rounded-xl bg-background/80 p-2.5 border border-border/60">
+                <span className="text-muted-foreground block text-[10px] uppercase font-bold">Outstanding Payable</span>
+                <span className={`text-base font-black ${Number(vethaa?.currentPayable || 0) > 0 ? "text-warning" : "text-success"}`}>
+                  {money(vethaa?.currentPayable || 0)}
+                </span>
+                <span className="text-[10px] text-muted-foreground block">Terms: {vethaa?.paymentTerms || "Weekly Net 7"}</span>
+              </div>
+
+              <div className="rounded-xl bg-background/80 p-2.5 border border-border/60">
+                <span className="text-muted-foreground block text-[10px] uppercase font-bold">Last Purchase Date</span>
+                <span className="text-sm font-bold text-foreground">{vethaa?.lastPurchaseDate || lastPurchase?.date || "—"}</span>
+                <span className="text-[10px] text-muted-foreground block">Bill: {lastPurchase?.billNo || "UP/20989/26-27"}</span>
+              </div>
+
+              <div className="rounded-xl bg-background/80 p-2.5 border border-border/60">
+                <span className="text-muted-foreground block text-[10px] uppercase font-bold">Last Bill Value</span>
+                <span className="text-sm font-bold text-foreground">
+                  {money(Number(vethaa?.lastPurchaseAmount || lastPurchase?.total || 61807.0))}
+                </span>
+                <span className="text-[10px] text-success block font-semibold">Verified & Inwarded</span>
+              </div>
+            </div>
+          </Card>
+        );
+      })()}
+
       {/* Cash Flow & Financial Health Overview */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Card className="border-primary/20 bg-primary/5 p-4">
           <p className="text-xs uppercase font-bold text-muted-foreground">{tr.currentCashInHand}</p>
           <p className="mt-1 text-2xl font-black text-foreground">
-            {money(t.collected + 15000 - (state.purchases || []).reduce((acc, p) => acc + (p.paidAmount ?? 0), 0))}
+            {money(t.collected + 15000 - (state.purchases || []).filter(p => p.status !== 'CANCELLED').reduce((acc, p) => acc + (p.paidAmount ?? 0), 0))}
           </p>
           <p className="mt-1 text-[11px] text-muted-foreground">
             {tr.openingCash}: {money(15000)} · {tr.collections}: +{money(t.collected)}

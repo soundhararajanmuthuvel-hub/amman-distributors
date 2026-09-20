@@ -15,6 +15,7 @@ import {
   postApiSale,
   postApiAllocation,
   postApiPurchase,
+  postApiCancelPurchase,
   postApiReturn,
   postApiProduct,
   postApiSupplier,
@@ -85,6 +86,7 @@ export const APIRoute = createFileRoute("/api" as any)({
         if (path.endsWith("/sale")) return await toJsonResponse(postApiSale(fakeEvent as any));
 
         if (path.endsWith("/allocation")) return await toJsonResponse(postApiAllocation(fakeEvent as any));
+        if (path.endsWith("/purchase/cancel")) return await toJsonResponse(postApiCancelPurchase(fakeEvent as any));
         if (path.endsWith("/purchase")) return await toJsonResponse(postApiPurchase(fakeEvent as any));
         if (path.endsWith("/return")) return await toJsonResponse(postApiReturn(fakeEvent as any));
         if (path.endsWith("/product") || path.endsWith("/products")) return await toJsonResponse(postApiProduct(fakeEvent as any));
