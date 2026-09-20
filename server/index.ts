@@ -33,7 +33,17 @@ import {
   acceptTemporaryDutyService,
   allocateTemporaryDutyStockService,
   completeTemporaryDutyClosingService,
+  clearTransactionalDataService,
 } from "../src/server/db-services";
+import {
+  createBackupService,
+  validateBackupService,
+  dryRunImportService,
+  executeImportService,
+  getBackupHistoryService,
+  getRestoreHistoryService,
+  getBackupSystemStatusService,
+} from "../src/server/backup-service";
 
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 10000;
@@ -171,6 +181,18 @@ const server = http.createServer(async (req, res) => {
         const state = await getDailyDutyStateService(date);
         return sendJson(res, 200, state);
       }
+      if (pathname === "/api/backup/status" || pathname === "/api/backups/status") {
+        const status = await getBackupSystemStatusService();
+        return sendJson(res, 200, status);
+      }
+      if (pathname === "/api/backup/history" || pathname === "/api/backups/history") {
+        const history = await getBackupHistoryService();
+        return sendJson(res, 200, history);
+      }
+      if (pathname === "/api/backup/restore-history" || pathname === "/api/backups/restore-history") {
+        const history = await getRestoreHistoryService();
+        return sendJson(res, 200, history);
+      }
     }
 
     // 3. POST API Handlers
@@ -217,6 +239,52 @@ const server = http.createServer(async (req, res) => {
           assignmentId: body.assignmentId,
           userId: body.userId,
         });
+        return sendJson(res, 200, result);
+      }
+
+      // Backup & Data Migration Endpoints
+      if (pathname === "/api/backup/create" || pathname === "/api/backups/create") {
+        const role = body.userRole || "admin";
+        if (role === "salesman" || role === "supervisor") {
+          return sendJson(res, 403, { error: "UNAUTHORIZED_ROLE" });
+        }
+        const result = await createBackupService(body.params || body);
+        return sendJson(res, 200, result);
+      }
+      if (pathname === "/api/backup/validate" || pathname === "/api/backups/validate") {
+        const role = body.userRole || "admin";
+        if (role === "salesman") {
+          return sendJson(res, 403, { error: "UNAUTHORIZED_ROLE" });
+        }
+        const result = await validateBackupService(body.rawContent, body.password);
+        return sendJson(res, 200, result);
+      }
+      if (pathname === "/api/backup/dry-run" || pathname === "/api/backups/dry-run" || pathname === "/api/backup/preview" || pathname === "/api/backups/preview") {
+        const role = body.userRole || "admin";
+        if (role === "salesman" || role === "supervisor") {
+          return sendJson(res, 403, { error: "UNAUTHORIZED_ROLE" });
+        }
+        const result = await dryRunImportService(body.rawContent, body.options);
+        return sendJson(res, 200, result);
+      }
+      if (pathname === "/api/backup/import" || pathname === "/api/backups/import" || pathname === "/api/backup/restore" || pathname === "/api/backups/restore") {
+        const role = body.userRole || "admin";
+        if (role === "salesman" || role === "supervisor") {
+          return sendJson(res, 403, { error: "UNAUTHORIZED_ROLE" });
+        }
+        const params = body.params || body;
+        if (params?.mode === "FULL_RESTORE" && role !== "superadmin" && role !== "admin") {
+          return sendJson(res, 403, { error: "FULL_RESTORE_REQUIRES_SUPERADMIN" });
+        }
+        const result = await executeImportService(params);
+        return sendJson(res, 200, result);
+      }
+      if (pathname === "/api/admin/clear-data" || pathname === "/api/clear-data") {
+        const role = body.userRole || "admin";
+        if (role === "salesman" || role === "supervisor") {
+          return sendJson(res, 403, { error: "UNAUTHORIZED_ROLE" });
+        }
+        const result = await clearTransactionalDataService(role);
         return sendJson(res, 200, result);
       }
 

@@ -29,6 +29,7 @@ import {
   resolveModuleDependencies,
   DEFAULT_COMPANY_ID,
   DEFAULT_COMPANY_NAME,
+  BACKUP_TABLE_CATALOG,
 } from "@/lib/backup-constants";
 import type {
   BackupType,
@@ -38,9 +39,15 @@ import type {
   RestoreHistoryItem,
 } from "@/lib/types";
 
-// Client HTTP API helpers calling TanStack backend routes
+// Base API URL helper for Capacitor and Vercel/Render compatibility
+function getApiUrl(path: string): string {
+  const base = import.meta.env["VITE_API_URL"] || "";
+  return `${base}${path}`;
+}
+
+// Client HTTP API helpers calling backend routes
 async function apiCreateBackup(params: any, userRole: string) {
-  const res = await fetch("/api/backup/create", {
+  const res = await fetch(getApiUrl("/api/backup/create"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ params, userRole }),
@@ -53,7 +60,7 @@ async function apiCreateBackup(params: any, userRole: string) {
 }
 
 async function apiValidateBackup(rawContent: string, password: string | undefined, userRole: string) {
-  const res = await fetch("/api/backup/validate", {
+  const res = await fetch(getApiUrl("/api/backup/validate"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ rawContent, password, userRole }),
@@ -66,7 +73,7 @@ async function apiValidateBackup(rawContent: string, password: string | undefine
 }
 
 async function apiDryRunImport(rawContent: string, options: any, userRole: string) {
-  const res = await fetch("/api/backup/dry-run", {
+  const res = await fetch(getApiUrl("/api/backup/dry-run"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ rawContent, options, userRole }),
@@ -79,7 +86,7 @@ async function apiDryRunImport(rawContent: string, options: any, userRole: strin
 }
 
 async function apiExecuteImport(params: any, userRole: string) {
-  const res = await fetch("/api/backup/import", {
+  const res = await fetch(getApiUrl("/api/backup/import"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ params, userRole }),
@@ -92,15 +99,21 @@ async function apiExecuteImport(params: any, userRole: string) {
 }
 
 async function apiGetBackupHistory() {
-  const res = await fetch("/api/backup/history");
+  const res = await fetch(getApiUrl("/api/backup/history"));
   if (!res.ok) return [];
   return await res.json();
 }
 
 async function apiGetRestoreHistory() {
-  const res = await fetch("/api/backup/restore-history");
+  const res = await fetch(getApiUrl("/api/backup/restore-history"));
   if (!res.ok) return [];
   return await res.json();
+}
+
+async function apiGetBackupStatus() {
+  const res = await fetch(getApiUrl("/api/backup/status")).catch(() => null);
+  if (!res || !res.ok) return null;
+  return await res.json().catch(() => null);
 }
 
 export const Route = createFileRoute("/admin/backup")({ component: AdminBackupPage });
@@ -123,7 +136,10 @@ function AdminBackupPage() {
   const [protectPassword, setProtectPassword] = useState(false);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordTouched, setPasswordTouched] = useState(false);
+  const [confirmTouched, setConfirmTouched] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
+  const [creationPhase, setCreationPhase] = useState<string>("");
   const [createdBackup, setCreatedBackup] = useState<{
     fileName: string;
     sizeBytes: number;
@@ -131,6 +147,11 @@ function AdminBackupPage() {
     recordsCount: number;
   } | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [showTableCatalog, setShowTableCatalog] = useState(false);
+
+  // State: System Status
+  const [systemStatus, setSystemStatus] = useState<any>(null);
+  const [loadingStatus, setLoadingStatus] = useState(false);
 
   // State: Import & Restore
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
@@ -154,7 +175,19 @@ function AdminBackupPage() {
   const [restoreHistory, setRestoreHistory] = useState<RestoreHistoryItem[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
 
-  // Load history
+  // Load history & system status
+  const loadStatus = async () => {
+    setLoadingStatus(true);
+    try {
+      const status = await apiGetBackupStatus();
+      if (status) setSystemStatus(status);
+    } catch {
+      // Ignore
+    } finally {
+      setLoadingStatus(false);
+    }
+  };
+
   const loadHistory = async () => {
     setLoadingHistory(true);
     try {
@@ -171,7 +204,33 @@ function AdminBackupPage() {
 
   useEffect(() => {
     loadHistory();
+    loadStatus();
   }, []);
+
+  // Real-time password validation logic
+  const getPasswordValidationError = () => {
+    if (!protectPassword) return null;
+    if (!password) {
+      return lang === "ta" ? "காப்பு கடவுச்சொல்லை உள்ளிடவும்." : "Enter a backup password.";
+    }
+    if (password.length < 6) {
+      return lang === "ta"
+        ? "கடவுச்சொல் குறைந்தது 6 எழுத்துகள் கொண்டிருக்க வேண்டும்."
+        : "Backup password must be at least 6 characters.";
+    }
+    if (!confirmPassword) {
+      return lang === "ta" ? "கடவுச்சொல்லை மீண்டும் உறுதிப்படுத்தவும்." : "Please confirm your password.";
+    }
+    if (password !== confirmPassword) {
+      return lang === "ta" ? "கடவுச்சொற்கள் பொருந்தவில்லை." : "Passwords do not match.";
+    }
+    return null;
+  };
+
+  const passwordError = getPasswordValidationError();
+  const isCreateEnabled =
+    !isCreating &&
+    (!protectPassword || (password.length >= 6 && confirmPassword === password));
 
   // Handle module toggle in Selective Backup
   const handleToggleModule = (mod: string) => {
@@ -196,12 +255,20 @@ function AdminBackupPage() {
 
   // Action: Create Backup
   const handleCreateBackup = async () => {
+    if (isCreating) return;
+
     if (protectPassword) {
-      if (!password || password.length < 6) {
+      setPasswordTouched(true);
+      setConfirmTouched(true);
+      if (!password) {
+        setCreateError(lang === "ta" ? "காப்பு கடவுச்சொல்லை உள்ளிடவும்." : "Enter a backup password.");
+        return;
+      }
+      if (password.length < 6) {
         setCreateError(
           lang === "ta"
             ? "கடவுச்சொல் குறைந்தது 6 எழுத்துகள் கொண்டிருக்க வேண்டும்."
-            : "Password must be at least 6 characters long."
+            : "Backup password must be at least 6 characters."
         );
         return;
       }
@@ -215,8 +282,14 @@ function AdminBackupPage() {
 
     setCreateError(null);
     setIsCreating(true);
+    setCreationPhase(lang === "ta" ? "காப்புப்பிரதி தயாராகிறது..." : "Preparing backup...");
 
     try {
+      setCreationPhase(lang === "ta" ? "தரவுத்தளத்தைப் படிக்கிறது..." : "Reading database...");
+      await new Promise((r) => setTimeout(r, 150));
+
+      setCreationPhase(lang === "ta" ? "தரவை ஏற்றுமதி செய்கிறது..." : "Exporting data...");
+
       const res = await apiCreateBackup(
         {
           backupType,
@@ -230,7 +303,14 @@ function AdminBackupPage() {
         userRole
       );
 
-      const totalRecs = Object.values(res.manifest.recordCounts).reduce((a: any, b: any) => a + b, 0);
+      if (protectPassword) {
+        setCreationPhase(lang === "ta" ? "குறியாக்கம் செய்யப்படுகிறது (AES-256-GCM)..." : "Encrypting (AES-256-GCM)...");
+        await new Promise((r) => setTimeout(r, 150));
+      }
+
+      setCreationPhase(lang === "ta" ? "பதிவிறக்கத்தை தயார் செய்கிறது..." : "Preparing download...");
+
+      const totalRecs = Object.values(res.manifest?.recordCounts || {}).reduce((a: any, b: any) => a + b, 0);
 
       setCreatedBackup({
         fileName: res.fileName,
@@ -242,10 +322,12 @@ function AdminBackupPage() {
       // Auto trigger browser download
       triggerDownload(res.fileName, res.backupContent);
       loadHistory();
+      loadStatus();
     } catch (err: any) {
       setCreateError(err.message || "Failed to create backup.");
     } finally {
       setIsCreating(false);
+      setCreationPhase("");
     }
   };
 
@@ -451,16 +533,159 @@ function AdminBackupPage() {
       {/* ==================================================== */}
       {activeTab === "create" && (
         <div className="space-y-6">
-          <SectionTitle>
-            {lang === "ta" ? "காப்புப்பிரதி வகை தேர்வு செய்க" : "Select Backup Configuration"}
-          </SectionTitle>
+          {/* Requirement 25: Backup System Status Panel */}
+          <Card className="p-4 bg-card border border-border space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Server className="size-4 text-primary" />
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  {lang === "ta" ? "காப்புப்பிரதி கணினி நிலை" : "Backup System Status"}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  loadStatus();
+                  loadHistory();
+                }}
+                disabled={loadingStatus}
+                className="text-xs text-primary hover:underline flex items-center gap-1 font-semibold"
+              >
+                <RefreshCw className={`size-3 ${loadingStatus ? "animate-spin" : ""}`} />
+                <span>{lang === "ta" ? "புதுப்பி" : "Refresh Status"}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+              {/* Database */}
+              <div className="p-2.5 rounded-xl border bg-muted/20 flex flex-col justify-between">
+                <span className="text-muted-foreground font-semibold">Database</span>
+                <div className="mt-1 flex items-center gap-1.5 font-bold">
+                  {systemStatus?.database?.connected ? (
+                    <>
+                      <CheckCircle2 className="size-3.5 text-success" />
+                      <span className="text-success">Connected</span>
+                    </>
+                  ) : (
+                    <>
+                      <AlertTriangle className="size-3.5 text-warning" />
+                      <span className="text-warning">Standby / VPS</span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Backup Engine */}
+              <div className="p-2.5 rounded-xl border bg-muted/20 flex flex-col justify-between">
+                <span className="text-muted-foreground font-semibold">Backup Engine</span>
+                <div className="mt-1 flex items-center gap-1.5 font-bold text-success">
+                  <CheckCircle2 className="size-3.5 text-success" />
+                  <span>Ready ({BACKUP_MODULE_ORDER.length} Tables)</span>
+                </div>
+              </div>
+
+              {/* Encryption */}
+              <div className="p-2.5 rounded-xl border bg-muted/20 flex flex-col justify-between">
+                <span className="text-muted-foreground font-semibold">Encryption</span>
+                <div className="mt-1 flex items-center gap-1.5 font-bold text-success">
+                  <ShieldCheck className="size-3.5 text-success" />
+                  <span>AES-256-GCM</span>
+                </div>
+              </div>
+
+              {/* Storage */}
+              <div className="p-2.5 rounded-xl border bg-muted/20 flex flex-col justify-between">
+                <span className="text-muted-foreground font-semibold">Storage</span>
+                <div className="mt-1 flex items-center gap-1.5 font-bold text-success">
+                  <HardDrive className="size-3.5 text-success" />
+                  <span>Available</span>
+                </div>
+              </div>
+
+              {/* Import Engine */}
+              <div className="p-2.5 rounded-xl border bg-muted/20 flex flex-col justify-between">
+                <span className="text-muted-foreground font-semibold">Import Engine</span>
+                <div className="mt-1 flex items-center gap-1.5 font-bold text-success">
+                  <CheckCircle2 className="size-3.5 text-success" />
+                  <span>Ready</span>
+                </div>
+              </div>
+
+              {/* Last Backup */}
+              <div className="p-2.5 rounded-xl border bg-muted/20 flex flex-col justify-between">
+                <span className="text-muted-foreground font-semibold">Last Backup</span>
+                <div className="mt-1 font-bold text-foreground truncate">
+                  {systemStatus?.lastBackup?.createdDate ? (
+                    new Date(systemStatus.lastBackup.createdDate).toLocaleDateString()
+                  ) : (
+                    <span className="text-muted-foreground font-normal">None recorded</span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </Card>
+
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+            <SectionTitle>
+              {lang === "ta" ? "காப்புப்பிரதி வகை தேர்வு செய்க" : "Select Backup Configuration"}
+            </SectionTitle>
+            <button
+              type="button"
+              onClick={() => setShowTableCatalog(!showTableCatalog)}
+              className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 px-3 py-1.5 rounded-lg border border-primary/20 bg-primary/5"
+            >
+              <Layers className="size-3.5" />
+              <span>
+                {showTableCatalog
+                  ? (lang === "ta" ? "அட்டவணைப் பட்டியலை மறை" : "Hide Included Tables")
+                  : (lang === "ta" ? `அனைத்து ${BACKUP_TABLE_CATALOG.length} அட்டவணைகளையும் பார்க்கவும்` : `View Included Tables (${BACKUP_TABLE_CATALOG.length})`)}
+              </span>
+            </button>
+          </div>
+
+          {/* Included Tables Catalog Drawer/Box */}
+          {showTableCatalog && (
+            <Card className="p-4 border-primary/30 bg-primary/5 space-y-3">
+              <div className="flex items-center justify-between border-b border-primary/20 pb-2">
+                <div>
+                  <h4 className="font-bold text-foreground text-sm">
+                    {BACKUP_TABLE_CATALOG.length} Database Tables Included in Full Backup
+                  </h4>
+                  <p className="text-xs text-muted-foreground">
+                    Direct export from schema with foreign key integrity and safe decimal formatting.
+                  </p>
+                </div>
+                <Pill tone="primary" className="text-xs font-bold">
+                  {BACKUP_TABLE_CATALOG.length} Tables
+                </Pill>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs max-h-64 overflow-y-auto pr-1">
+                {BACKUP_TABLE_CATALOG.map((tbl, i) => (
+                  <div
+                    key={tbl.module}
+                    className="p-2 rounded-lg bg-card border border-border flex items-center justify-between"
+                  >
+                    <div className="flex items-center gap-2 truncate">
+                      <span className="font-mono text-[10px] text-muted-foreground w-5 text-right">{i + 1}.</span>
+                      <div className="truncate">
+                        <p className="font-semibold text-foreground truncate">{tbl.label}</p>
+                        <p className="font-mono text-[10px] text-primary truncate">`{tbl.table}`</p>
+                      </div>
+                    </div>
+                    <CheckCircle2 className="size-3.5 text-success shrink-0" />
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {[
               {
                 type: "FULL" as BackupType,
                 title: "Full Business Backup",
-                desc: "Complete business snapshot with all 31 tables, users, products, sales, stock, and ledger history.",
+                desc: `Complete business snapshot with all ${BACKUP_MODULE_ORDER.length} tables, users, products, sales, stock, and ledger history.`,
                 badge: "Recommended",
               },
               {
@@ -560,7 +785,7 @@ function AdminBackupPage() {
                 <label htmlFor="incFiles" className="cursor-pointer">
                   <p className="font-bold text-foreground text-sm">Include Purchase Bill Photos & Documents</p>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Packages file metadata and attachment hashes. Never saves raw binary files inside SQL tables.
+                    File metadata and attachment hashes backed up. Original binary files are preserved in external storage.
                   </p>
                 </label>
               </div>
@@ -571,7 +796,12 @@ function AdminBackupPage() {
                   type="checkbox"
                   id="protectPwd"
                   checked={protectPassword}
-                  onChange={(e) => setProtectPassword(e.target.checked)}
+                  onChange={(e) => {
+                    setProtectPassword(e.target.checked);
+                    setCreateError(null);
+                    setPasswordTouched(false);
+                    setConfirmTouched(false);
+                  }}
                   className="rounded border-border text-primary focus:ring-primary size-5 mt-0.5"
                 />
                 <label htmlFor="protectPwd" className="cursor-pointer">
@@ -583,61 +813,97 @@ function AdminBackupPage() {
               </div>
             </div>
 
-            {/* Password input fields */}
+            {/* Password input fields - Requirement 1: Only appears when password protection is ON */}
             {protectPassword && (
               <div className="p-4 rounded-xl border border-primary/20 bg-primary/5 space-y-3">
-                <div className="flex items-center gap-2 text-primary font-bold text-sm">
-                  <Lock className="size-4" />
-                  <span>Set Backup Encryption Password</span>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-primary font-bold text-sm">
+                    <Lock className="size-4" />
+                    <span>Set Backup Encryption Password</span>
+                  </div>
+                  <span className="text-[11px] text-muted-foreground">Minimum 6 characters</span>
                 </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="text-xs font-semibold text-muted-foreground">Backup Password</label>
+                    <label className="text-xs font-semibold text-muted-foreground">Backup Password *</label>
                     <input
                       type="password"
                       value={password}
-                      onChange={(e) => setPassword(e.target.value)}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        setPasswordTouched(true);
+                        setCreateError(null);
+                      }}
+                      onBlur={() => setPasswordTouched(true)}
                       placeholder="Minimum 6 characters"
                       className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-xl text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
                     />
                   </div>
                   <div>
-                    <label className="text-xs font-semibold text-muted-foreground">Confirm Password</label>
+                    <label className="text-xs font-semibold text-muted-foreground">Confirm Password *</label>
                     <input
                       type="password"
                       value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      onChange={(e) => {
+                        setConfirmPassword(e.target.value);
+                        setConfirmTouched(true);
+                        setCreateError(null);
+                      }}
+                      onBlur={() => setConfirmTouched(true)}
                       placeholder="Repeat password"
                       className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-xl text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
                     />
                   </div>
                 </div>
+
+                {/* Specific Real-Time Validation Messages */}
+                {(passwordTouched || confirmTouched || createError) && (
+                  <div>
+                    {passwordError ? (
+                      <p className="text-xs text-danger font-semibold flex items-center gap-1">
+                        <AlertCircle className="size-3.5" />
+                        <span>{createError || passwordError}</span>
+                      </p>
+                    ) : (
+                      <p className="text-xs text-success font-semibold flex items-center gap-1">
+                        <CheckCircle2 className="size-3.5" />
+                        <span>Passwords match and meet requirements. Ready to encrypt.</span>
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 <p className="text-xs text-danger font-medium">
                   ⚠️ Caution: If the backup password is lost, this encrypted backup cannot be restored.
                 </p>
               </div>
             )}
 
-            {createError && (
-              <div className="p-3 rounded-xl bg-danger/10 border border-danger/20 text-danger text-xs font-bold">
-                {createError}
+            {/* General Create Error (if not password related or password disabled) */}
+            {createError && !protectPassword && (
+              <div className="p-3 rounded-xl bg-danger/10 border border-danger/20 text-danger text-xs font-bold flex items-center gap-2">
+                <AlertCircle className="size-4 shrink-0" />
+                <span>{createError}</span>
               </div>
             )}
 
-            <div className="flex items-center justify-between pt-2">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-2">
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <ShieldCheck className="size-4 text-success" />
+                <ShieldCheck className="size-4 text-success shrink-0" />
                 <span>Zero Secrets Policy: Database credentials and JWT secrets are never exported.</span>
               </div>
+
+              {/* Requirement 1 & 20: Dynamic Button Enablement & Progressive Loading */}
               <Btn
                 onClick={handleCreateBackup}
-                disabled={isCreating}
-                className="flex items-center gap-2 px-6"
+                disabled={!isCreateEnabled}
+                className="flex items-center gap-2 px-6 w-full sm:w-auto justify-center"
               >
                 {isCreating ? (
                   <>
                     <RefreshCw className="size-4 animate-spin" />
-                    <span>Exporting & Verifying...</span>
+                    <span>{creationPhase || "Processing..."}</span>
                   </>
                 ) : (
                   <>

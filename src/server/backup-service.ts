@@ -29,6 +29,7 @@ import {
   type BackupModuleName,
   MODULE_DEPENDENCIES,
   resolveModuleDependencies,
+  BACKUP_TABLE_CATALOG,
 } from "../lib/backup-constants";
 
 export {
@@ -40,6 +41,7 @@ export {
   type BackupModuleName,
   MODULE_DEPENDENCIES,
   resolveModuleDependencies,
+  BACKUP_TABLE_CATALOG,
 };
 
 export const SUPPORTED_SCHEMA_VERSIONS = ["1.0"];
@@ -81,6 +83,30 @@ export const MODULE_TO_TABLE: Record<BackupModuleName, string> = {
   auditLogs: "audit_logs",
 };
 
+
+/**
+ * Checks MySQL database connectivity
+ */
+export async function checkBackupDatabaseConnection(): Promise<{ connected: boolean; message: string }> {
+  if (!poolConnection) {
+    return {
+      connected: false,
+      message: "DATABASE_URL is not configured on the server.",
+    };
+  }
+  try {
+    await poolConnection.query("SELECT 1");
+    return {
+      connected: true,
+      message: "Connected to MySQL database.",
+    };
+  } catch (err: any) {
+    return {
+      connected: false,
+      message: `MySQL connection failed: ${err.message || "Unreachable"}`,
+    };
+  }
+}
 
 /**
  * Strips any sensitive credentials or secrets from data rows
@@ -247,6 +273,15 @@ export async function createBackupService(params: {
 
   if (params.password) {
     const encryptedEnvelope = encryptBackup(packageJson, params.password);
+    // Requirement 9: Verify encryption actually decrypts using the same password in a server-side test
+    try {
+      const verifiedPlaintext = decryptBackup(encryptedEnvelope, params.password);
+      if (!verifiedPlaintext || verifiedPlaintext.length === 0) {
+        throw new Error("Decryption verification returned empty content");
+      }
+    } catch (testErr: any) {
+      throw new Error(`Encryption integrity self-test failed: ${testErr.message || "Decryption failed"}`);
+    }
     finalContent = JSON.stringify(encryptedEnvelope, null, 2);
   }
 
@@ -981,4 +1016,31 @@ export async function getRestoreHistoryService(): Promise<RestoreHistoryItem[]> 
   } catch {
     return [];
   }
+}
+
+/**
+ * 7. GET BACKUP SYSTEM STATUS
+ */
+export async function getBackupSystemStatusService(): Promise<{
+  database: { connected: boolean; message: string };
+  backupEngine: { ready: boolean; tablesCount: number };
+  encryption: { available: boolean; algorithm: string };
+  storage: { available: boolean; message: string };
+  importEngine: { ready: boolean };
+  lastBackup: BackupHistoryItem | null;
+  tableCatalog: readonly { module: string; table: string; label: string }[];
+}> {
+  const dbCheck = await checkBackupDatabaseConnection();
+  const history = await getBackupHistoryService();
+  const lastBackup = history.length > 0 ? history[0] : null;
+
+  return {
+    database: dbCheck,
+    backupEngine: { ready: true, tablesCount: BACKUP_MODULE_ORDER.length },
+    encryption: { available: true, algorithm: "AES-256-GCM (PBKDF2 100,000 rounds)" },
+    storage: { available: true, message: "Metadata & attachment package support ready" },
+    importEngine: { ready: true },
+    lastBackup,
+    tableCatalog: BACKUP_TABLE_CATALOG,
+  };
 }

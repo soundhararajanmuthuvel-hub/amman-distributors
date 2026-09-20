@@ -42,6 +42,40 @@ export const BACKUP_MODULE_ORDER = [
 
 export type BackupModuleName = (typeof BACKUP_MODULE_ORDER)[number];
 
+export const BACKUP_TABLE_CATALOG = [
+  { module: "company", table: "company", label: "Company Profile" },
+  { module: "users", table: "users", label: "User Accounts & Staff" },
+  { module: "products", table: "products", label: "Products Master" },
+  { module: "suppliers", table: "suppliers", label: "Suppliers & Dairy Partners" },
+  { module: "supplierProductPrices", table: "supplier_product_prices", label: "Supplier Purchase Price History" },
+  { module: "customers", table: "customers", label: "Customers & Retail Shops" },
+  { module: "customerProductPrices", table: "customer_product_prices", label: "Customer Custom Prices" },
+  { module: "routes", table: "routes", label: "Delivery Routes" },
+  { module: "routeCustomers", table: "route_customers", label: "Route Customer Mappings" },
+  { module: "attendance", table: "attendance", label: "Daily Attendance" },
+  { module: "purchaseInvoices", table: "purchase_invoices", label: "Purchase Invoices" },
+  { module: "purchaseInvoiceItems", table: "purchase_invoice_items", label: "Purchase Invoice Items" },
+  { module: "purchasePhysicalVerifications", table: "purchase_physical_verifications", label: "Physical Count Verifications" },
+  { module: "allocations", table: "allocations", label: "Van Stock Allocations" },
+  { module: "allocationItems", table: "allocation_items", label: "Allocation Items" },
+  { module: "stockMovements", table: "stock_movements", label: "Stock Ledger & Movements" },
+  { module: "salesmanStock", table: "salesman_stock", label: "Salesman Van Stock" },
+  { module: "sales", table: "sales", label: "Sales Transactions" },
+  { module: "saleItems", table: "sale_items", label: "Sale Items" },
+  { module: "returns", table: "returns", label: "Sales Returns & Damage" },
+  { module: "paymentDenominations", table: "payment_denominations", label: "Cash Denominations" },
+  { module: "dailyClosings", table: "daily_closings", label: "Daily Shift Closings" },
+  { module: "cashTransactions", table: "cash_transactions", label: "Cash Ledger & Transactions" },
+  { module: "customerPurchaseTrends", table: "customer_purchase_trends", label: "Customer Purchase Trends" },
+  { module: "notifications", table: "notifications", label: "System Notifications" },
+  { module: "dailyStaffAvailability", table: "daily_staff_availability", label: "Daily Staff Availability" },
+  { module: "temporaryDutyAssignments", table: "temporary_duty_assignments", label: "Temporary Duty Assignments" },
+  { module: "temporaryDutyMembers", table: "temporary_duty_members", label: "Temporary Duty Members" },
+  { module: "assignmentStockAllocations", table: "assignment_stock_allocations", label: "Duty Stock Allocations" },
+  { module: "assignmentAuditLogs", table: "assignment_audit_logs", label: "Duty Audit Logs" },
+  { module: "auditLogs", table: "audit_logs", label: "System Audit Logs" },
+] as const;
+
 export const MODULE_DEPENDENCIES: Record<string, string[]> = {
   products: ["suppliers"],
   customers: ["users"],

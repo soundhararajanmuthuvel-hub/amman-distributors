@@ -252,6 +252,7 @@ import {
   executeImportService,
   getBackupHistoryService,
   getRestoreHistoryService,
+  getBackupSystemStatusService,
 } from "./backup-service";
 
 export const postApiBackupCreate = eventHandler(async (event) => {
@@ -311,6 +312,10 @@ export const getApiRestoreHistory = eventHandler(async () => {
   return await getRestoreHistoryService();
 });
 
+export const getApiBackupStatus = eventHandler(async () => {
+  return await getBackupSystemStatusService();
+});
+
 export const postApiClearData = eventHandler(async (event) => {
   const body = (await readBody(event)) as { userRole?: string };
   const role = body?.userRole || "admin";
@@ -327,5 +332,116 @@ async function readBody(event: any): Promise<any> {
   }
   const webReq = toRequest(event);
   return await webReq.json();
+}
+
+/**
+ * Universal API Request Handler
+ * Intercepts /api/* requests on Vercel, Nitro, or any web-standard Fetch environment.
+ */
+export async function handleApiRequest(request: Request): Promise<Response | null> {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const method = request.method;
+
+  if (!path.startsWith("/api/")) {
+    return null;
+  }
+
+  const corsHeaders: Record<string, string> = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With",
+  };
+
+  if (method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: corsHeaders });
+  }
+
+  try {
+    const fakeEvent = { web: { request } };
+    let result: any = null;
+
+    if (method === "GET") {
+      if (path === "/api/backup/status" || path === "/api/backups/status") result = await getBackupSystemStatusService();
+      else if (path === "/api/backup/history" || path === "/api/backups/history") result = await getBackupHistoryService();
+      else if (path === "/api/backup/restore-history" || path === "/api/backups/restore-history") result = await getRestoreHistoryService();
+      else if (path === "/api/users") result = await getUsersService();
+      else if (path === "/api/products") result = await getProductsService();
+      else if (path === "/api/suppliers") result = await getSuppliersService();
+      else if (path === "/api/supplier-prices") {
+        const supplierId = url.searchParams.get("supplierId") || undefined;
+        const productId = url.searchParams.get("productId") || undefined;
+        result = await getSupplierProductPricesService(supplierId, productId);
+      } else if (path === "/api/supplier-price/latest") {
+        const supplierId = url.searchParams.get("supplierId") || "";
+        const productId = url.searchParams.get("productId") || "";
+        const price = await getLatestSupplierProductPriceService(supplierId, productId);
+        result = { price };
+      } else if (path === "/api/cash-transactions") result = await getCashTransactionsService();
+      else if (path === "/api/customers") result = await getCustomersService();
+      else if (path === "/api/sales") result = await getSalesService();
+      else if (path === "/api/returns") result = await getReturnsService();
+      else if (path === "/api/purchases") result = await getPurchasesService();
+      else if (path === "/api/allocations") result = await getAllocationsService();
+      else if (path === "/api/attendance") result = await getAttendanceService();
+      else if (path === "/api/duty-state") {
+        const date = url.searchParams.get("date") || new Date().toISOString().slice(0, 10);
+        result = await getDailyDutyStateService(date);
+      } else {
+        return new Response(JSON.stringify({ error: "API_ROUTE_NOT_FOUND", path }), {
+          status: 404,
+          headers: { "Content-Type": "application/json", ...corsHeaders },
+        });
+      }
+    } else if (method === "POST") {
+      if (path === "/api/backup/create" || path === "/api/backups/create") result = await postApiBackupCreate(fakeEvent as any);
+      else if (path === "/api/backup/validate" || path === "/api/backups/validate") result = await postApiBackupValidate(fakeEvent as any);
+      else if (path === "/api/backup/dry-run" || path === "/api/backups/dry-run" || path === "/api/backup/preview") result = await postApiBackupDryRun(fakeEvent as any);
+      else if (path === "/api/backup/import" || path === "/api/backups/import" || path === "/api/backup/restore") result = await postApiBackupImport(fakeEvent as any);
+      else if (path === "/api/admin/clear-data" || path === "/api/clear-data") result = await postApiClearData(fakeEvent as any);
+      else if (path === "/api/duty/evaluate") result = await postApiDutyEvaluate(fakeEvent as any);
+      else if (path === "/api/duty/update-availability") result = await postApiDutyUpdateAvailability(fakeEvent as any);
+      else if (path === "/api/duty/accept") result = await postApiDutyAccept(fakeEvent as any);
+      else if (path === "/api/duty/allocate-stock") result = await postApiDutyAllocateStock(fakeEvent as any);
+      else if (path === "/api/duty/closing") result = await postApiDutyClosing(fakeEvent as any);
+      else if (path === "/api/sale") result = await postApiSale(fakeEvent as any);
+      else if (path === "/api/allocation") result = await postApiAllocation(fakeEvent as any);
+      else if (path === "/api/purchase/cancel") result = await postApiCancelPurchase(fakeEvent as any);
+      else if (path === "/api/purchase") result = await postApiPurchase(fakeEvent as any);
+      else if (path === "/api/return") result = await postApiReturn(fakeEvent as any);
+      else if (path === "/api/product" || path === "/api/products") result = await postApiProduct(fakeEvent as any);
+      else if (path === "/api/supplier" || path === "/api/suppliers") result = await postApiSupplier(fakeEvent as any);
+      else if (path === "/api/supplier-payment") result = await postApiSupplierPayment(fakeEvent as any);
+      else if (path === "/api/cash-transaction") result = await postApiCashTransaction(fakeEvent as any);
+      else if (path === "/api/customer" || path === "/api/customers") result = await postApiCustomer(fakeEvent as any);
+      else if (path === "/api/attendance") result = await postApiAttendance(fakeEvent as any);
+      else if (path === "/api/closing") result = await postApiClosing(fakeEvent as any);
+      else if (path === "/api/user" || path === "/api/users") result = await postApiUser(fakeEvent as any);
+      else {
+        return new Response(JSON.stringify({ error: "API_ROUTE_NOT_FOUND", path }), {
+          status: 404,
+          headers: { "Content-Type": "application/json", ...corsHeaders },
+        });
+      }
+    }
+
+    if (result instanceof Response) {
+      for (const [k, v] of Object.entries(corsHeaders)) {
+        result.headers.set(k, v);
+      }
+      return result;
+    }
+
+    return new Response(JSON.stringify(result), {
+      status: 200,
+      headers: { "Content-Type": "application/json", ...corsHeaders },
+    });
+  } catch (err: any) {
+    console.error(`[API Error] ${method} ${path}:`, err);
+    return new Response(JSON.stringify({ error: err.message || "Internal server error" }), {
+      status: 500,
+      headers: { "Content-Type": "application/json", ...corsHeaders },
+    });
+  }
 }
 

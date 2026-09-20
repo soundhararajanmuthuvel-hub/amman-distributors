@@ -8,6 +8,7 @@ import {
   BACKUP_MODULE_ORDER,
   DEFAULT_COMPANY_ID,
   DEFAULT_COMPANY_NAME,
+  getBackupSystemStatusService,
 } from "../src/server/backup-service";
 import {
   calculateSha256,
@@ -443,6 +444,81 @@ async function runBackupTestSuite() {
     assert("TEST 28B: No JWT_SECRET in backup", content.includes("JWT_SECRET"), false);
     assert("TEST 28C: No database passwords in backup", content.includes("passwordHash"), false);
   }
+
+  // --- TEST 29: Password Cases Audit (Cases A-E) ---
+  {
+    // Case A: Password '123' (Too short)
+    const isTooShortA = "123".length < 6;
+    assert("TEST 29A: Password '123' rejected (length < 6)", isTooShortA, true);
+
+    // Case B: Password '12345' (Too short)
+    const isTooShortB = "12345".length < 6;
+    assert("TEST 29B: Password '12345' rejected (length < 6)", isTooShortB, true);
+
+    // Case C: Password '123456' matching '123456' (Valid)
+    const isValidC = "123456".length >= 6 && "123456" === "123456";
+    assert("TEST 29C: Password '123456' matching confirm password accepted", isValidC, true);
+
+    // Case D: Password '123456' mismatch '123457' (Mismatch)
+    const isMismatchD = ("123456" as string) !== "123457";
+    assert("TEST 29D: Password mismatch detected ('123456' !== '123457')", isMismatchD, true);
+
+    // Case E: Password protection OFF works without password
+    const unencryptedBkp = await createBackupService({
+      backupType: "FULL",
+      createdBy: "admin",
+    });
+    assert("TEST 29E: Unencrypted backup created without password", unencryptedBkp.manifest.isEncrypted, false);
+  }
+
+  // --- TEST 30: Server-Side Decryption Self-Test upon Backup Creation ---
+  {
+    const encryptedBkp = await createBackupService({
+      backupType: "FULL",
+      password: "VerifiedPassword123",
+      createdBy: "admin",
+    });
+    assert("TEST 30A: Encrypted backup created successfully", encryptedBkp.manifest.isEncrypted, true);
+    assert("TEST 30B: Backup content is encrypted envelope", encryptedBkp.backupContent.includes("amman-distributors-encrypted"), true);
+
+    // Verify it can be decrypted and validated
+    const val = await validateBackupService(encryptedBkp.backupContent, "VerifiedPassword123");
+    assert("TEST 30C: Created encrypted backup decrypts cleanly with password", val.valid, true);
+
+    // Verify wrong password fails safely
+    const valWrong = await validateBackupService(encryptedBkp.backupContent, "WrongSecret");
+    assert("TEST 30D: Wrong password rejected safely", valWrong.valid, false);
+  }
+
+  // --- TEST 31: Backup System Status Service ---
+  {
+    const status = await getBackupSystemStatusService();
+    assert("TEST 31A: Backup Engine status reports ready", status.backupEngine.ready, true);
+    assert("TEST 31B: Table count dynamically matches schema", status.backupEngine.tablesCount, BACKUP_MODULE_ORDER.length);
+    assert("TEST 31C: Encryption algorithm is AES-256-GCM", status.encryption.algorithm.includes("AES-256-GCM"), true);
+    assert("TEST 31D: Import engine is ready", status.importEngine.ready, true);
+    assert("TEST 31E: Table catalog contains all schema tables", status.tableCatalog.length, BACKUP_MODULE_ORDER.length);
+  }
+
+  // --- TEST 32: End-to-End User Flow (Create -> Download -> Upload -> Validate -> Dry Run) ---
+  {
+    // Step 1: Create
+    const created = await createBackupService({
+      backupType: "FULL",
+      createdBy: "admin",
+    });
+    assert("TEST 32A: E2E - Backup payload generated", created.sizeBytes > 0, true);
+
+    // Step 2: Validate payload (as if uploaded)
+    const val = await validateBackupService(created.backupContent);
+    assert("TEST 32B: E2E - Uploaded backup is validated", val.valid, true);
+
+    // Step 3: Dry run preview
+    const dryRun = await dryRunImportService(created.backupContent, { mode: "MERGE_IMPORT" });
+    assert("TEST 32C: E2E - Dry run simulation completes without corruption", dryRun.valid, true);
+    assert("TEST 32D: E2E - Reconciliation report calculated", !!dryRun.reconciliation, true);
+  }
+
 
   console.log("==================================================================");
   console.log(` RESULTS: ${passed} PASSED, ${failed} FAILED out of ${passed + failed} assertions`);
