@@ -7,7 +7,7 @@
     "dev": "vite dev",
     "build": "vite build",
     "start": "node dist/server/index.js",
-    "build:server": "tsc -p tsconfig.server.json && node -e \"if (!require('fs').existsSync('dist/server/index.js')) { console.error('ERROR: dist/server/index.js missing'); process.exit(1); } console.log('Verified Render entrypoint: dist/server/index.js');\"",
+    "build:server": "tsc -p tsconfig.server.json && node -e \"const fs=require('fs'); if (!fs.existsSync('dist/server/index.js')) { console.error('ERROR: dist/server/index.js missing'); process.exit(1); } fs.writeFileSync('dist/package.json', JSON.stringify({ type: 'commonjs' }, null, 2)); console.log('Verified Render entrypoint: ' + require('path').resolve('dist/server/index.js'));\"",
     "start:server": "node dist/server/index.js",
     "db:migrate": "node dist/scripts/migrate-db.js",
     "build:dev": "vite build --mode development",
