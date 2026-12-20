@@ -220,18 +220,18 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, history);
       }
       if (pathname === "/api/notifications") {
-        const userId = parsedUrl.searchParams.get("userId") || "admin";
-        const notifs = await getNotificationsService(userId);
+        const authUser = await requireAuth(req);
+        const notifs = await getNotificationsService(authUser.id);
         return sendJson(res, 200, notifs);
       }
       if (pathname === "/api/notifications/devices") {
-        const userId = parsedUrl.searchParams.get("userId") || "admin";
-        const devices = await getUserPushDevicesService(userId);
+        const authUser = await requireAuth(req);
+        const devices = await getUserPushDevicesService(authUser.id);
         return sendJson(res, 200, devices);
       }
       if (pathname === "/api/notifications/preferences") {
-        const userId = parsedUrl.searchParams.get("userId") || "admin";
-        const prefs = await getNotificationPreferencesService(userId);
+        const authUser = await requireAuth(req);
+        const prefs = await getNotificationPreferencesService(authUser.id);
         return sendJson(res, 200, prefs);
       }
       if (pathname === "/api/notifications/vapid-public-key") {
@@ -410,27 +410,33 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { success: true, result });
       }
       if (pathname === "/api/notifications/read") {
-        const result = await markNotificationReadService(body.notificationId, body.userId || "admin");
+        const authUser = await requireAuth(req);
+        const result = await markNotificationReadService(body.notificationId, authUser.id);
         return sendJson(res, 200, result);
       }
       if (pathname === "/api/notifications/read-all") {
-        const result = await markAllNotificationsReadService(body.userId || "admin");
+        const authUser = await requireAuth(req);
+        const result = await markAllNotificationsReadService(authUser.id);
         return sendJson(res, 200, result);
       }
       if (pathname === "/api/notifications/subscribe") {
-        const result = await registerPushSubscriptionService(body);
+        const authUser = await requireAuth(req);
+        const result = await registerPushSubscriptionService({ ...body, userId: authUser.id });
         return sendJson(res, 200, result);
       }
       if (pathname === "/api/notifications/revoke") {
-        const result = await revokePushSubscriptionService(body);
+        const authUser = await requireAuth(req);
+        const result = await revokePushSubscriptionService({ ...body, userId: authUser.id });
         return sendJson(res, 200, result);
       }
       if (pathname === "/api/notifications/preferences") {
-        const result = await updateNotificationPreferencesService(body.userId || "admin", body.preferences || {});
+        const authUser = await requireAuth(req);
+        const result = await updateNotificationPreferencesService(authUser.id, body.preferences || {});
         return sendJson(res, 200, result);
       }
       if (pathname === "/api/notifications/test") {
-        const result = await sendTestNotificationService(body.userId || "admin");
+        const authUser = await requireAuth(req);
+        const result = await sendTestNotificationService(authUser.id);
         return sendJson(res, 200, result);
       }
       if (pathname === "/api/notifications/cron/reminders") {

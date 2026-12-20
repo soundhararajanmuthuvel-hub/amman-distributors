@@ -378,26 +378,32 @@ export const postApiClearData = eventHandler(async (event) => {
   }
 });
 
-// Notifications Controllers
+// Notifications Controllers (strictly authenticated — never trust browser-supplied userId)
 export const getApiNotifications = eventHandler(async (event) => {
-  const reqUrl = (event as any).web?.request?.url || (event as any).node?.req?.url || "http://localhost/api/notifications";
-  const url = new URL(reqUrl, "http://localhost");
-  const userId = url.searchParams.get("userId") || "admin";
-  return await getNotificationsService(userId);
+  try {
+    const authUser = await requireAuth(event);
+    return await getNotificationsService(authUser.id);
+  } catch (err) {
+    return authErrorResponse(err);
+  }
 });
 
 export const getApiNotificationDevices = eventHandler(async (event) => {
-  const reqUrl = (event as any).web?.request?.url || (event as any).node?.req?.url || "http://localhost/api/notifications/devices";
-  const url = new URL(reqUrl, "http://localhost");
-  const userId = url.searchParams.get("userId") || "admin";
-  return await getUserPushDevicesService(userId);
+  try {
+    const authUser = await requireAuth(event);
+    return await getUserPushDevicesService(authUser.id);
+  } catch (err) {
+    return authErrorResponse(err);
+  }
 });
 
 export const getApiNotificationPreferences = eventHandler(async (event) => {
-  const reqUrl = (event as any).web?.request?.url || (event as any).node?.req?.url || "http://localhost/api/notifications/preferences";
-  const url = new URL(reqUrl, "http://localhost");
-  const userId = url.searchParams.get("userId") || "admin";
-  return await getNotificationPreferencesService(userId);
+  try {
+    const authUser = await requireAuth(event);
+    return await getNotificationPreferencesService(authUser.id);
+  } catch (err) {
+    return authErrorResponse(err);
+  }
 });
 
 export const getApiVapidPublicKey = eventHandler(async () => {
@@ -406,33 +412,61 @@ export const getApiVapidPublicKey = eventHandler(async () => {
 });
 
 export const postApiNotificationRead = eventHandler(async (event) => {
-  const body = await readBody(event);
-  return await markNotificationReadService(body.notificationId, body.userId || "admin");
+  try {
+    const authUser = await requireAuth(event);
+    const body = await readBody(event);
+    return await markNotificationReadService(body.notificationId, authUser.id);
+  } catch (err) {
+    return authErrorResponse(err);
+  }
 });
 
 export const postApiNotificationReadAll = eventHandler(async (event) => {
-  const body = await readBody(event);
-  return await markAllNotificationsReadService(body.userId || "admin");
+  try {
+    const authUser = await requireAuth(event);
+    return await markAllNotificationsReadService(authUser.id);
+  } catch (err) {
+    return authErrorResponse(err);
+  }
 });
 
 export const postApiNotificationSubscribe = eventHandler(async (event) => {
-  const body = await readBody(event);
-  return await registerPushSubscriptionService(body);
+  try {
+    const authUser = await requireAuth(event);
+    const body = await readBody(event);
+    return await registerPushSubscriptionService({ ...body, userId: authUser.id });
+  } catch (err) {
+    return authErrorResponse(err);
+  }
 });
 
 export const postApiNotificationRevoke = eventHandler(async (event) => {
-  const body = await readBody(event);
-  return await revokePushSubscriptionService(body);
+  try {
+    const authUser = await requireAuth(event);
+    const body = await readBody(event);
+    return await revokePushSubscriptionService({ ...body, userId: authUser.id });
+  } catch (err) {
+    return authErrorResponse(err);
+  }
 });
 
 export const postApiNotificationPreferences = eventHandler(async (event) => {
-  const body = await readBody(event);
-  return await updateNotificationPreferencesService(body.userId || "admin", body.preferences || {});
+  try {
+    const authUser = await requireAuth(event);
+    const body = await readBody(event);
+    return await updateNotificationPreferencesService(authUser.id, body.preferences || {});
+  } catch (err) {
+    return authErrorResponse(err);
+  }
 });
 
 export const postApiNotificationTest = eventHandler(async (event) => {
-  const body = await readBody(event);
-  return await sendTestNotificationService(body.userId || "admin");
+  try {
+    const authUser = await requireAuth(event);
+    return await sendTestNotificationService(authUser.id);
+  } catch (err) {
+    return authErrorResponse(err);
+  }
 });
 
 export const postApiNotificationReminders = eventHandler(async (event) => {

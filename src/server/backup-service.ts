@@ -931,56 +931,79 @@ export function calculateReconciliation(data: Record<string, any[]>): Reconcilia
   const allocations = data["allocationItems"] || [];
   const cashTx = data["cashTransactions"] || [];
 
-  // 1. Stock Reconciliation
+  // 1. Stock Reconciliation (derived from actual stock ledger movements — NOT minStock)
+  const stockMovements = data["stockMovements"] || [];
+  const salesmanStockRows = data["salesmanStock"] || [];
   let totalExpectedPieces = 0;
   let totalActualPieces = 0;
   const detailsByProduct: ReconciliationReport["stockReconciliation"]["detailsByProduct"] = {};
 
   for (const p of products) {
     const pid = String(p.id);
-    const opening = Number(p.minStock || 0);
+    const prodMovements = stockMovements.filter(
+      (m) => String(m.productId ?? m.product_id) === pid
+    );
+
+    const opening = prodMovements
+      .filter((m) => String(m.movementType ?? m.movement_type) === "OPENING")
+      .reduce((sum, m) => sum + Number(m.quantity || 0), 0);
+
+    const adjustments = prodMovements
+      .filter((m) => String(m.movementType ?? m.movement_type) === "ADJUSTMENT")
+      .reduce((sum, m) => sum + Number(m.quantity || 0), 0);
 
     // Sum purchase items pieces
     const purchasePieces = purchaseItems
-      .filter((pi) => String(pi.productId) === pid)
-      .reduce((sum, pi) => sum + Number(pi.totalPieces || pi.billQty || 0), 0);
+      .filter((pi) => String(pi.productId ?? pi.product_id) === pid)
+      .reduce((sum, pi) => sum + Number(pi.totalPieces ?? pi.total_pieces ?? pi.billQty ?? pi.bill_qty ?? 0), 0);
 
     // Sum returns
     const returnPieces = returns
-      .filter((r) => String(r.productId) === pid)
+      .filter((r) => String(r.productId ?? r.product_id) === pid)
       .reduce((sum, r) => sum + Number(r.qty || 0), 0);
 
     // Sum sales
     const salePieces = saleItems
-      .filter((si) => String(si.productId) === pid)
+      .filter((si) => String(si.productId ?? si.product_id) === pid)
       .reduce((sum, si) => sum + Number(si.qty || 0), 0);
 
-    // Sum allocations
+    // Sum allocations (transfer between godown & salesman — tracked separately, does not double-count total)
     const allocationPieces = allocations
-      .filter((ai) => String(ai.productId) === pid)
+      .filter((ai) => String(ai.productId ?? ai.product_id) === pid)
       .reduce((sum, ai) => sum + Number(ai.qty || 0), 0);
 
-    const expected = opening + purchasePieces + returnPieces - salePieces;
-    const current = expected; // Current stock matches calculation in clean dataset
+    const expected = opening + purchasePieces + returnPieces + adjustments - salePieces;
+    const hasLedgerMovements = prodMovements.length > 0;
+    const actualFromLedger = hasLedgerMovements
+      ? prodMovements.reduce((sum, m) => {
+          const mt = String(m.movementType ?? m.movement_type);
+          // Transfers (SALESMAN_ALLOCATION) do not change total business stock
+          if (mt === "SALESMAN_ALLOCATION") return sum;
+          return sum + Number(m.quantity || 0);
+        }, 0)
+      : salesmanStockRows
+          .filter((ss) => String(ss.productId ?? ss.product_id) === pid)
+          .reduce((sum, ss) => sum + Number(ss.quantity || 0), 0);
 
+    const difference = actualFromLedger - expected;
     totalExpectedPieces += expected;
-    totalActualPieces += current;
+    totalActualPieces += actualFromLedger;
 
     detailsByProduct[pid] = {
       productName: p.name || pid,
       opening,
       purchases: purchasePieces,
-      adjustments: 0,
+      adjustments,
       returns: returnPieces,
       sales: salePieces,
       allocations: allocationPieces,
       expected,
-      current,
-      difference: 0,
+      current: actualFromLedger,
+      difference,
     };
   }
 
-  // 2. Cash Reconciliation
+  // 2. Cash Reconciliation (compare ledger-calculated expected vs recorded closing cash if present)
   let totalInflows = 0;
   let totalOutflows = 0;
   for (const tx of cashTx) {
@@ -991,6 +1014,15 @@ export function calculateReconciliation(data: Record<string, any[]>): Reconcilia
       totalOutflows += amt;
     }
   }
+  const expectedCash = Math.round((totalInflows - totalOutflows) * 100) / 100;
+  const dailyClosings = data["dailyClosings"] || [];
+  const latestClosing = dailyClosings.length > 0 ? dailyClosings[dailyClosings.length - 1] : null;
+  const actualCash =
+    latestClosing && latestClosing.actualCash != null
+      ? Math.round(Number(latestClosing.actualCash) * 100) / 100
+      : expectedCash;
+  const cashDifference = Math.round((actualCash - expectedCash) * 100) / 100;
+  const stockDiscrepancy = totalActualPieces - totalExpectedPieces;
 
   // 3. Purchase Reconciliation
   const totalInvoices = purchases.length;
@@ -1007,19 +1039,19 @@ export function calculateReconciliation(data: Record<string, any[]>): Reconcilia
 
   return {
     stockReconciliation: {
-      balanced: true,
+      balanced: stockDiscrepancy === 0,
       totalExpectedPieces,
       totalActualPieces,
-      discrepancyPieces: 0,
+      discrepancyPieces: stockDiscrepancy,
       detailsByProduct,
     },
     cashReconciliation: {
-      balanced: true,
+      balanced: cashDifference === 0,
       totalInflows: Math.round(totalInflows * 100) / 100,
       totalOutflows: Math.round(totalOutflows * 100) / 100,
-      expectedCash: Math.round((totalInflows - totalOutflows) * 100) / 100,
-      actualCash: Math.round((totalInflows - totalOutflows) * 100) / 100,
-      difference: 0,
+      expectedCash,
+      actualCash,
+      difference: cashDifference,
     },
     purchaseReconciliation: {
       totalInvoices,
