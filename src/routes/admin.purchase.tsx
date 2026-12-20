@@ -1019,7 +1019,36 @@ function PurchaseModule() {
                 <Btn variant="outline" onClick={() => setCurrentStep(2)} className="gap-2">
                   <ArrowLeft className="size-4" /> Back
                 </Btn>
-                <Btn onClick={() => setCurrentStep(4)} className="gap-2">
+                <Btn
+                  onClick={() => {
+                    if (entryMode === "manual") {
+                      if (!selectedSupplier) {
+                        toast.error("Please select a supplier before continuing.");
+                        return;
+                      }
+                      if (!billNo.trim()) {
+                        toast.error("Please enter the supplier invoice number.");
+                        return;
+                      }
+                      if (!invoiceDate) {
+                        toast.error("Please select a valid invoice date.");
+                        return;
+                      }
+                      const disc = Number(manualDiscount);
+                      if (Number.isNaN(disc) || disc < 0) {
+                        toast.error("Discount must be a valid non-negative number.");
+                        return;
+                      }
+                      const ro = Number(roundOff);
+                      if (Number.isNaN(ro)) {
+                        toast.error("Round-off must be a valid number.");
+                        return;
+                      }
+                    }
+                    setCurrentStep(4);
+                  }}
+                  className="gap-2"
+                >
                   {entryMode === "manual"
                     ? `Next: Add Products (${draftItems.length})`
                     : `Next: Verify Products (${draftItems.length})`}{" "}
