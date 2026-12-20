@@ -11,8 +11,8 @@ import type { StorageAttachment } from "@/lib/types";
  * Enforces boundary containment to prevent path traversal vulnerabilities.
  */
 
-const STORAGE_ROOT = process.env.STORAGE_PATH
-  ? path.resolve(process.env.STORAGE_PATH)
+const STORAGE_ROOT = process.env["STORAGE_PATH"]
+  ? path.resolve(process.env["STORAGE_PATH"])
   : path.resolve(process.cwd(), "data", "storage");
 
 // Ensure base storage directory exists

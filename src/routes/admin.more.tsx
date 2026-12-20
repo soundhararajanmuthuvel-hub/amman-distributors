@@ -15,10 +15,12 @@ import {
   Route as RouteIcon,
   ShieldAlert,
   DatabaseBackup,
+  Bell,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useLang } from "@/lib/i18n";
 import { Card, SectionTitle, useConfirm } from "@/components/kit";
+import { PwaInstallCard } from "@/components/PwaInstallCard";
 
 export const Route = createFileRoute("/admin/more")({ component: AdminMore });
 
@@ -29,6 +31,7 @@ function AdminMore() {
   const { confirm, confirmNode } = useConfirm();
 
   const links = [
+    { to: "/admin/notifications", label: lang === "ta" ? "அறிவிப்புகள் & தொலைபேசி புஷ்" : "Notifications & Mobile Push", icon: <Bell className="size-5" /> },
     { to: "/admin/backup", label: lang === "ta" ? "காப்புப்பிரதி & மீட்பு" : "Backup & Restore", icon: <DatabaseBackup className="size-5" /> },
     { to: "/admin/duty", label: t.dutyManagement, icon: <ShieldAlert className="size-5" /> },
     { to: "/admin/purchase", label: t.purchaseEntry, icon: <PackagePlus className="size-5" /> },
@@ -46,6 +49,9 @@ function AdminMore() {
 
   return (
     <div className="space-y-4">
+      {/* PWA Install Promotion */}
+      <PwaInstallCard />
+
       {/* Language Selector Card */}
       <Card className="p-4 border-primary/20 bg-primary/5">
         <div className="flex items-center justify-between gap-3">

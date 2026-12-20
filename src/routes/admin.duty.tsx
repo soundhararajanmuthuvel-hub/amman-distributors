@@ -201,9 +201,14 @@ export function DutyManagementView() {
   };
 
   // Badge configuration based on unavailable count
-  let levelBadge = {
+  let levelBadge: {
+    title: string;
+    tone: "success" | "warning" | "danger" | "info" | "neutral" | "primary";
+    border: string;
+    ruleDesc: string;
+  } = {
     title: "NORMAL STAFFING",
-    tone: "success" as const,
+    tone: "success",
     border: "border-success/30 bg-success/5",
     ruleDesc: "All operational staff are available. No backup stock supply required.",
   };

@@ -484,8 +484,8 @@ export interface BackupHistoryItem {
 
 export interface RestoreHistoryItem {
   id: string;
-  backupId?: string;
-  backupFileName?: string;
+  backupId?: string | undefined;
+  backupFileName?: string | undefined;
   importType: ImportMode;
   performedBy: string;
   recordsImported: number;
@@ -495,8 +495,8 @@ export interface RestoreHistoryItem {
   errorsCount: number;
   durationMs: number;
   status: "VALIDATING" | "PREVIEW" | "IN_PROGRESS" | "COMPLETED" | "FAILED" | "ROLLED_BACK" | "CANCELLED";
-  reconciliationReport?: ReconciliationReport;
-  errorDetails?: string;
+  reconciliationReport?: ReconciliationReport | undefined;
+  errorDetails?: string | undefined;
   createdAt: string;
 }
 

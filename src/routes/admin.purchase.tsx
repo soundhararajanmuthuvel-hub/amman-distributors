@@ -86,7 +86,7 @@ interface DraftItem {
 const STEPS = [
   { id: 1, label: "Supplier" },
   { id: 2, label: "Invoice Info" },
-  { id: 3, label: "Upload & OCR" },
+  { id: 3, label: "OCR / Manual" },
   { id: 4, label: "Products" },
   { id: 5, label: "Account Summary" },
   { id: 6, label: "Physical Count" },
@@ -123,7 +123,9 @@ function PurchaseModule() {
   );
   const [notes, setNotes] = useState("");
 
-  // Step 3: Photo & OCR
+  // Step 3: Entry Mode (Upload & OCR vs Manual Entry)
+  const [entryMode, setEntryMode] = useState<"ocr" | "manual">("ocr");
+  const [manualDiscount, setManualDiscount] = useState<string>("0");
   const [photo, setPhoto] = useState<string | null>(null);
   const [ocrPerformed, setOcrPerformed] = useState(false);
 
@@ -823,90 +825,205 @@ function PurchaseModule() {
             </Card>
           )}
 
-          {/* STEP 3: UPLOAD BILL PHOTO & OCR */}
+          {/* STEP 3: ENTRY MODE — UPLOAD & OCR OR MANUAL ENTRY */}
           {currentStep === 3 && (
             <Card className="space-y-4">
-              <SectionTitle>Step 3: Upload Purchase Bill Photo & OCR Assistant</SectionTitle>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <SectionTitle>Step 3: Invoice Entry Mode</SectionTitle>
+                <Segmented
+                  value={entryMode}
+                  onChange={setEntryMode}
+                  options={[
+                    { value: "ocr", label: "Upload & OCR" },
+                    { value: "manual", label: "Manual Entry" },
+                  ]}
+                />
+              </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                {/* Photo Upload Area */}
-                <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border p-6 text-center hover:border-primary/50 transition bg-muted/10">
-                  {photo ? (
-                    <div className="space-y-3 w-full">
-                      <div
-                        className="relative max-h-60 overflow-hidden rounded-xl border border-border cursor-pointer"
-                        onClick={() => setFullPhotoModal(photo)}
-                      >
-                        <img src={photo} alt="Bill Preview" className="w-full object-contain" />
-                        <span className="absolute bottom-2 right-2 bg-black/70 text-white px-2 py-0.5 rounded text-[10px] flex items-center gap-1">
-                          <Eye className="size-3" /> Click to enlarge
-                        </span>
+              {entryMode === "ocr" ? (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {/* Photo Upload Area */}
+                  <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border p-6 text-center hover:border-primary/50 transition bg-muted/10">
+                    {photo ? (
+                      <div className="space-y-3 w-full">
+                        <div
+                          className="relative max-h-60 overflow-hidden rounded-xl border border-border cursor-pointer"
+                          onClick={() => setFullPhotoModal(photo)}
+                        >
+                          <img src={photo} alt="Bill Preview" className="w-full object-contain" />
+                          <span className="absolute bottom-2 right-2 bg-black/70 text-white px-2 py-0.5 rounded text-[10px] flex items-center gap-1">
+                            <Eye className="size-3" /> Click to enlarge
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-center gap-2">
+                          <label className="cursor-pointer">
+                            <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
+                            <Btn size="sm" variant="outline" className="gap-1.5">
+                              <FileUp className="size-3.5" /> Retake / Change Photo
+                            </Btn>
+                          </label>
+                        </div>
                       </div>
-                      <div className="flex items-center justify-center gap-2">
-                        <label className="cursor-pointer">
-                          <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
-                          <Btn size="sm" variant="outline" className="gap-1.5">
-                            <FileUp className="size-3.5" /> Retake / Change Photo
-                          </Btn>
-                        </label>
-                      </div>
-                    </div>
-                  ) : (
-                    <label className="flex flex-col items-center gap-2 cursor-pointer w-full py-6">
-                      <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
-                      <div className="grid size-12 place-items-center rounded-2xl bg-primary/10 text-primary">
-                        <Camera className="size-6" />
-                      </div>
-                      <p className="font-bold text-foreground text-sm">Upload or Capture Bill Photo</p>
-                      <p className="text-xs text-muted-foreground">
-                        Supports JPEG, PNG photos of physical supplier invoice
-                      </p>
-                      <Btn size="sm" className="mt-2 pointer-events-none">
-                        Choose Bill Photo
-                      </Btn>
-                    </label>
-                  )}
-                </div>
-
-                {/* OCR Extraction Assistant */}
-                <div className="flex flex-col justify-between rounded-2xl border border-border bg-card p-4 text-xs space-y-3">
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2 text-primary font-bold">
-                      <Sparkles className="size-4" />
-                      <span>Smart Bill Reader Assistant</span>
-                    </div>
-                    <p className="text-muted-foreground">
-                      Extracts header data, item columns (Crates, Pkt/Nos, Qty, LTR/KG, HSN, Amount) and Page 2 account summary from the bill.
-                    </p>
-                  </div>
-
-                  <div className="space-y-2 rounded-xl bg-muted/40 p-3">
-                    <p className="font-bold text-foreground">One-Click Test Invoice</p>
-                    <p className="text-muted-foreground text-[11px]">
-                      Pre-populate the exact 17 items and Page 2 totals from reference tax invoice UP/20989/26-27 (Sri Vethaa Dairy).
-                    </p>
-                    <Btn size="sm" variant="soft" onClick={handleLoadReferenceBill} className="w-full gap-1.5 font-bold">
-                      <Sparkles className="size-4" /> Load Sri Vethaa Reference Bill (17 Items)
-                    </Btn>
-                  </div>
-
-                  <div className="border-t border-border pt-2 flex items-center justify-between text-[11px] text-muted-foreground">
-                    <span>Status: {ocrPerformed ? "Extraction Complete" : "Ready to scan"}</span>
-                    {ocrPerformed && (
-                      <span className="text-success font-bold flex items-center gap-1">
-                        <CheckCircle2 className="size-3.5" /> Extracted successfully
-                      </span>
+                    ) : (
+                      <label className="flex flex-col items-center gap-2 cursor-pointer w-full py-6">
+                        <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
+                        <div className="grid size-12 place-items-center rounded-2xl bg-primary/10 text-primary">
+                          <Camera className="size-6" />
+                        </div>
+                        <p className="font-bold text-foreground text-sm">Upload or Capture Bill Photo</p>
+                        <p className="text-xs text-muted-foreground">
+                          Supports JPEG, PNG photos of physical supplier invoice
+                        </p>
+                        <Btn size="sm" className="mt-2 pointer-events-none">
+                          Choose Bill Photo
+                        </Btn>
+                      </label>
                     )}
                   </div>
+
+                  {/* OCR Extraction Assistant */}
+                  <div className="flex flex-col justify-between rounded-2xl border border-border bg-card p-4 text-xs space-y-3">
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2 text-primary font-bold">
+                        <Sparkles className="size-4" />
+                        <span>Smart Bill Reader Assistant</span>
+                      </div>
+                      <p className="text-muted-foreground">
+                        Extracts header data, item columns (Crates, Pkt/Nos, Qty, LTR/KG, HSN, Amount) and Page 2 account summary from the bill.
+                      </p>
+                      <p className="text-muted-foreground text-[11px]">
+                        You can also switch to <span className="font-bold text-foreground">Manual Entry</span> above to enter invoices without scanning.
+                      </p>
+                    </div>
+
+                    {import.meta.env.DEV && (
+                      <div className="space-y-2 rounded-xl bg-muted/40 p-3 border border-dashed border-border">
+                        <p className="font-bold text-foreground">One-Click Test Invoice (Dev Only)</p>
+                        <p className="text-muted-foreground text-[11px]">
+                          Pre-populate reference tax invoice UP/20989/26-27 (Sri Vethaa Dairy) for development testing.
+                        </p>
+                        <Btn size="sm" variant="soft" onClick={handleLoadReferenceBill} className="w-full gap-1.5 font-bold">
+                          <Sparkles className="size-4" /> Load Sri Vethaa Reference Bill (17 Items)
+                        </Btn>
+                      </div>
+                    )}
+
+                    <div className="border-t border-border pt-2 flex items-center justify-between text-[11px] text-muted-foreground">
+                      <span>Status: {ocrPerformed ? "Extraction Complete" : "Ready to scan"}</span>
+                      {ocrPerformed && (
+                        <span className="text-success font-bold flex items-center gap-1">
+                          <CheckCircle2 className="size-3.5" /> Extracted successfully
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="space-y-4 rounded-2xl border border-border bg-card p-4">
+                  <div className="flex items-center gap-2 text-primary font-bold text-sm">
+                    <FileText className="size-4" />
+                    <span>Manual Purchase Invoice Entry</span>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Enter supplier invoice details directly. Uses the same product table, tax engine, physical count verification, payment settlement, and MySQL transaction pipeline as OCR.
+                  </p>
+
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <Field label="Selected Supplier">
+                      <Input
+                        value={selectedSupplier?.name || ""}
+                        readOnly
+                        className="bg-muted/40 font-semibold"
+                      />
+                    </Field>
+                    <Field label="Supplier GSTIN">
+                      <Input
+                        value={selectedSupplier?.gstin || ""}
+                        readOnly
+                        placeholder="Not set on supplier"
+                        className="bg-muted/40 font-mono"
+                      />
+                    </Field>
+                    <Field label="Supplier Invoice Number *">
+                      <Input
+                        value={billNo}
+                        onChange={(e) => setBillNo(e.target.value)}
+                        placeholder="e.g. INV-2026-001"
+                        className="font-mono font-bold uppercase"
+                      />
+                    </Field>
+                    <Field label="Invoice Date">
+                      <Input
+                        type="date"
+                        value={invoiceDate}
+                        onChange={(e) => setInvoiceDate(e.target.value)}
+                      />
+                    </Field>
+                    <Field label="Purchase Reference / PO No">
+                      <Input
+                        value={poNumber}
+                        onChange={(e) => setPoNumber(e.target.value)}
+                        placeholder="Optional reference"
+                      />
+                    </Field>
+                    <Field label="Supplier Address">
+                      <Input
+                        value={selectedSupplier?.address || billingAddress}
+                        readOnly
+                        className="bg-muted/40 text-xs"
+                      />
+                    </Field>
+                    <Field label="Invoice Discount (₹)">
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={manualDiscount}
+                        onChange={(e) => setManualDiscount(e.target.value)}
+                        placeholder="0.00"
+                      />
+                    </Field>
+                    <Field label="Round-off (₹)">
+                      <Input
+                        type="number"
+                        step="0.01"
+                        value={roundOff}
+                        onChange={(e) => setRoundOff(e.target.value)}
+                        placeholder="0.00"
+                      />
+                    </Field>
+                    <Field label="Notes (Optional)">
+                      <Input
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        placeholder="Delivery or invoice notes"
+                      />
+                    </Field>
+                  </div>
+
+                  <div className="rounded-xl bg-muted/30 p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-muted-foreground">
+                      Tax Mode:{" "}
+                      <span className="font-bold text-foreground">
+                        {isInterState ? "Inter-State (IGST)" : "Intra-State (CGST + SGST)"}
+                      </span>
+                    </span>
+                    <span className="text-muted-foreground">
+                      Items Added: <span className="font-bold text-foreground">{draftItems.length}</span>
+                    </span>
+                  </div>
+                </div>
+              )}
 
               <div className="flex justify-between pt-2">
                 <Btn variant="outline" onClick={() => setCurrentStep(2)} className="gap-2">
                   <ArrowLeft className="size-4" /> Back
                 </Btn>
                 <Btn onClick={() => setCurrentStep(4)} className="gap-2">
-                  Next: Verify Products ({draftItems.length}) <ArrowRight className="size-4" />
+                  {entryMode === "manual"
+                    ? `Next: Add Products (${draftItems.length})`
+                    : `Next: Verify Products (${draftItems.length})`}{" "}
+                  <ArrowRight className="size-4" />
                 </Btn>
               </div>
             </Card>

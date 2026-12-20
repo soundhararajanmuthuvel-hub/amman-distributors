@@ -57,6 +57,10 @@ function AdminLayout() {
       t: lang === "ta" ? "காப்புப்பிரதி & தரவு இறக்குமதி" : "Backup, Import & Restore",
       s: lang === "ta" ? "முழு வணிக காப்புப்பிரதி, சரிபார்ப்பு & சர்வர் இடமாற்றம்" : "Full business backups, dry-run imports & migration",
     },
+    "/admin/notifications": {
+      t: lang === "ta" ? "அறிவிப்புகள் & புஷ் அமைப்புகள்" : "Notifications & Web Push",
+      s: lang === "ta" ? "அறிவிப்பு மையம், சாதனங்கள் & நேரடி மொபைல் புஷ்" : "Notification centre, registered devices & mobile push",
+    },
     "/admin/more": {
 
       t: t.navMore,

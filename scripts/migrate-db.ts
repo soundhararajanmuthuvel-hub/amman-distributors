@@ -17,7 +17,8 @@ async function runMigration() {
       name VARCHAR(100) NOT NULL,
       phone VARCHAR(20) NOT NULL,
       email VARCHAR(100),
-      role ENUM('admin', 'supervisor', 'salesman') NOT NULL DEFAULT 'salesman',
+      password_hash VARCHAR(255),
+      role ENUM('superadmin', 'admin', 'supervisor', 'salesman') NOT NULL DEFAULT 'salesman',
       active BOOLEAN NOT NULL DEFAULT true,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
@@ -363,11 +364,25 @@ async function runMigration() {
     // 21. Notifications
     `CREATE TABLE IF NOT EXISTS notifications (
       id VARCHAR(50) PRIMARY KEY,
-      title VARCHAR(150) NOT NULL,
-      message VARCHAR(250) NOT NULL,
+      company_id VARCHAR(50) DEFAULT 'amman_distributors',
+      recipient_user_id VARCHAR(50),
       type VARCHAR(50) NOT NULL DEFAULT 'info',
+      title VARCHAR(150) NOT NULL,
+      message VARCHAR(500) NOT NULL,
+      body TEXT,
+      target_url VARCHAR(250),
+      entity_type VARCHAR(50),
+      entity_id VARCHAR(50),
+      event_key VARCHAR(150),
+      priority VARCHAR(20) DEFAULT 'normal',
       read_status BOOLEAN NOT NULL DEFAULT false,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      read_at TIMESTAMP NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      expires_at TIMESTAMP NULL,
+      INDEX idx_notif_recipient (recipient_user_id),
+      INDEX idx_notif_read_at (read_at),
+      INDEX idx_notif_created_at (created_at),
+      INDEX idx_notif_event_key (event_key)
     ) ENGINE=InnoDB;`,
 
     // 22. Audit Logs
@@ -490,14 +505,79 @@ async function runMigration() {
       error_details TEXT,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       INDEX idx_restore_created (created_at)
+    ) ENGINE=InnoDB;`,
+
+    // 30. Push Subscriptions
+    `CREATE TABLE IF NOT EXISTS push_subscriptions (
+      id VARCHAR(50) PRIMARY KEY,
+      user_id VARCHAR(50) NOT NULL,
+      endpoint TEXT NOT NULL,
+      p256dh VARCHAR(255) NOT NULL,
+      auth VARCHAR(255) NOT NULL,
+      device_label VARCHAR(100),
+      platform VARCHAR(50),
+      user_agent VARCHAR(255),
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      last_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      revoked_at TIMESTAMP NULL,
+      last_delivery_at TIMESTAMP NULL,
+      last_delivery_status VARCHAR(50),
+      INDEX idx_sub_user (user_id),
+      INDEX idx_sub_revoked (revoked_at)
+    ) ENGINE=InnoDB;`,
+
+    // 31. Notification Preferences
+    `CREATE TABLE IF NOT EXISTS notification_preferences (
+      id VARCHAR(50) PRIMARY KEY,
+      user_id VARCHAR(50) NOT NULL UNIQUE,
+      enabled BOOLEAN NOT NULL DEFAULT true,
+      categories JSON,
+      quiet_hours_enabled BOOLEAN NOT NULL DEFAULT false,
+      quiet_hours_start VARCHAR(10) DEFAULT '22:00',
+      quiet_hours_end VARCHAR(10) DEFAULT '06:00',
+      sound_enabled BOOLEAN NOT NULL DEFAULT true,
+      vibration_enabled BOOLEAN NOT NULL DEFAULT true,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      INDEX idx_pref_user (user_id)
     ) ENGINE=InnoDB;`
+  ];
+
+  // Incremental column migration for existing notifications table
+  const alterNotificationsColumns = [
+    { name: "company_id", sql: "ALTER TABLE notifications ADD COLUMN company_id VARCHAR(50) DEFAULT 'amman_distributors'" },
+    { name: "recipient_user_id", sql: "ALTER TABLE notifications ADD COLUMN recipient_user_id VARCHAR(50)" },
+    { name: "body", sql: "ALTER TABLE notifications ADD COLUMN body TEXT" },
+    { name: "target_url", sql: "ALTER TABLE notifications ADD COLUMN target_url VARCHAR(250)" },
+    { name: "entity_type", sql: "ALTER TABLE notifications ADD COLUMN entity_type VARCHAR(50)" },
+    { name: "entity_id", sql: "ALTER TABLE notifications ADD COLUMN entity_id VARCHAR(50)" },
+    { name: "event_key", sql: "ALTER TABLE notifications ADD COLUMN event_key VARCHAR(150)" },
+    { name: "priority", sql: "ALTER TABLE notifications ADD COLUMN priority VARCHAR(20) DEFAULT 'normal'" },
+    { name: "read_at", sql: "ALTER TABLE notifications ADD COLUMN read_at TIMESTAMP NULL" },
+    { name: "expires_at", sql: "ALTER TABLE notifications ADD COLUMN expires_at TIMESTAMP NULL" },
   ];
 
   try {
     for (const q of tableQueries) {
       await poolConnection.query(q);
     }
-    console.log("✔ All 29 MySQL tables verified and synchronized successfully.");
+
+    // Safely check and add columns if upgrading existing notifications table
+    for (const col of alterNotificationsColumns) {
+      try {
+        const [existing] = await poolConnection.query(
+          `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'notifications' AND COLUMN_NAME = ?`,
+          [col.name]
+        );
+        if (Array.isArray(existing) && existing.length === 0) {
+          await poolConnection.query(col.sql);
+          console.log(`  Added missing column ${col.name} to notifications table.`);
+        }
+      } catch (err: any) {
+        console.warn(`  Column check for ${col.name}:`, err.message);
+      }
+    }
+
+    console.log("✔ All 31 MySQL tables verified and synchronized successfully.");
   } catch (err) {
     console.error("❌ Migration failed:", err);
     process.exit(1);

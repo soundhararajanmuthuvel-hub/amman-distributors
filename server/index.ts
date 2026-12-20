@@ -34,6 +34,16 @@ import {
   allocateTemporaryDutyStockService,
   completeTemporaryDutyClosingService,
   clearTransactionalDataService,
+  getNotificationsService,
+  markNotificationReadService,
+  markAllNotificationsReadService,
+  registerPushSubscriptionService,
+  revokePushSubscriptionService,
+  getUserPushDevicesService,
+  getNotificationPreferencesService,
+  updateNotificationPreferencesService,
+  sendTestNotificationService,
+  runScheduledRemindersService,
 } from "../src/server/db-services";
 import {
   createBackupService,
@@ -44,6 +54,13 @@ import {
   getRestoreHistoryService,
   getBackupSystemStatusService,
 } from "../src/server/backup-service";
+import {
+  requireAuth,
+  getAuthenticatedUser,
+  loginWithPassword,
+  logoutFromRequest,
+  AuthError,
+} from "../src/server/auth";
 
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 10000;
@@ -117,6 +134,12 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    // 1b. Auth Me
+    if (method === "GET" && pathname === "/api/auth/me") {
+      const user = await getAuthenticatedUser(req);
+      return sendJson(res, 200, { user });
+    }
+
     // 2. GET API Handlers
     if (method === "GET") {
       if (pathname === "/api/users") {
@@ -182,22 +205,71 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, state);
       }
       if (pathname === "/api/backup/status" || pathname === "/api/backups/status") {
+        await requireAuth(req, ["superadmin", "admin"]);
         const status = await getBackupSystemStatusService();
         return sendJson(res, 200, status);
       }
       if (pathname === "/api/backup/history" || pathname === "/api/backups/history") {
+        await requireAuth(req, ["superadmin", "admin"]);
         const history = await getBackupHistoryService();
         return sendJson(res, 200, history);
       }
       if (pathname === "/api/backup/restore-history" || pathname === "/api/backups/restore-history") {
+        await requireAuth(req, ["superadmin", "admin"]);
         const history = await getRestoreHistoryService();
         return sendJson(res, 200, history);
+      }
+      if (pathname === "/api/notifications") {
+        const userId = parsedUrl.searchParams.get("userId") || "admin";
+        const notifs = await getNotificationsService(userId);
+        return sendJson(res, 200, notifs);
+      }
+      if (pathname === "/api/notifications/devices") {
+        const userId = parsedUrl.searchParams.get("userId") || "admin";
+        const devices = await getUserPushDevicesService(userId);
+        return sendJson(res, 200, devices);
+      }
+      if (pathname === "/api/notifications/preferences") {
+        const userId = parsedUrl.searchParams.get("userId") || "admin";
+        const prefs = await getNotificationPreferencesService(userId);
+        return sendJson(res, 200, prefs);
+      }
+      if (pathname === "/api/notifications/vapid-public-key") {
+        const publicKey = process.env.VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY || "";
+        return sendJson(res, 200, { publicKey });
+      }
+      if (pathname === "/api/notifications/cron/reminders") {
+        const secret = parsedUrl.searchParams.get("secret") || undefined;
+        const result = await runScheduledRemindersService(secret);
+        return sendJson(res, 200, result);
       }
     }
 
     // 3. POST API Handlers
     if (method === "POST") {
       const body = await parseJsonBody(req);
+
+      // Auth Endpoints
+      if (pathname === "/api/auth/login") {
+        const clientKey =
+          (typeof req.headers["x-forwarded-for"] === "string"
+            ? req.headers["x-forwarded-for"].split(",")[0]?.trim()
+            : undefined) ||
+          req.socket?.remoteAddress ||
+          "unknown";
+        const { token, user, setCookie } = await loginWithPassword({
+          identifier: body.identifier || body.email || body.phone || body.username || "",
+          password: body.password || "",
+          clientKey,
+        });
+        res.setHeader("Set-Cookie", setCookie);
+        return sendJson(res, 200, { user, token });
+      }
+      if (pathname === "/api/auth/logout") {
+        const { clearCookie } = logoutFromRequest(req);
+        res.setHeader("Set-Cookie", clearCookie);
+        return sendJson(res, 200, { success: true });
+      }
 
       if (pathname === "/api/duty/evaluate") {
         const result = await evaluateStaffAvailabilityService(
@@ -242,49 +314,49 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, result);
       }
 
-      // Backup & Data Migration Endpoints
+      // Backup & Data Migration Endpoints (strict server-side auth & RBAC)
       if (pathname === "/api/backup/create" || pathname === "/api/backups/create") {
-        const role = body.userRole || "admin";
-        if (role === "salesman" || role === "supervisor") {
-          return sendJson(res, 403, { error: "UNAUTHORIZED_ROLE" });
-        }
-        const result = await createBackupService(body.params || body);
+        const authUser = await requireAuth(req, ["superadmin", "admin"]);
+        const rawParams = body.params || body || {};
+        const result = await createBackupService({
+          backupType: rawParams.backupType || "FULL",
+          ...(rawParams.selectedModules ? { selectedModules: rawParams.selectedModules } : {}),
+          includeFiles: Boolean(rawParams.includeFiles),
+          ...(rawParams.password ? { password: rawParams.password } : {}),
+          createdBy: authUser.id,
+          ...(authUser.companyId ? { companyId: authUser.companyId } : {}),
+        });
         return sendJson(res, 200, result);
       }
       if (pathname === "/api/backup/validate" || pathname === "/api/backups/validate") {
-        const role = body.userRole || "admin";
-        if (role === "salesman") {
-          return sendJson(res, 403, { error: "UNAUTHORIZED_ROLE" });
-        }
+        await requireAuth(req, ["superadmin", "admin"]);
         const result = await validateBackupService(body.rawContent, body.password);
         return sendJson(res, 200, result);
       }
       if (pathname === "/api/backup/dry-run" || pathname === "/api/backups/dry-run" || pathname === "/api/backup/preview" || pathname === "/api/backups/preview") {
-        const role = body.userRole || "admin";
-        if (role === "salesman" || role === "supervisor") {
-          return sendJson(res, 403, { error: "UNAUTHORIZED_ROLE" });
-        }
-        const result = await dryRunImportService(body.rawContent, body.options);
+        const authUser = await requireAuth(req, ["superadmin", "admin"]);
+        const result = await dryRunImportService(body.rawContent, {
+          ...body.options,
+          ...(authUser.companyId ? { targetCompanyId: authUser.companyId } : {}),
+        });
         return sendJson(res, 200, result);
       }
       if (pathname === "/api/backup/import" || pathname === "/api/backups/import" || pathname === "/api/backup/restore" || pathname === "/api/backups/restore") {
-        const role = body.userRole || "admin";
-        if (role === "salesman" || role === "supervisor") {
-          return sendJson(res, 403, { error: "UNAUTHORIZED_ROLE" });
-        }
+        const authUser = await requireAuth(req, ["superadmin", "admin"]);
         const params = body.params || body;
-        if (params?.mode === "FULL_RESTORE" && role !== "superadmin" && role !== "admin") {
+        if (params?.mode === "FULL_RESTORE" && authUser.role !== "superadmin") {
           return sendJson(res, 403, { error: "FULL_RESTORE_REQUIRES_SUPERADMIN" });
         }
-        const result = await executeImportService(params);
+        const result = await executeImportService({
+          ...params,
+          performedBy: authUser.id,
+          ...(authUser.companyId ? { targetCompanyId: authUser.companyId } : {}),
+        });
         return sendJson(res, 200, result);
       }
       if (pathname === "/api/admin/clear-data" || pathname === "/api/clear-data") {
-        const role = body.userRole || "admin";
-        if (role === "salesman" || role === "supervisor") {
-          return sendJson(res, 403, { error: "UNAUTHORIZED_ROLE" });
-        }
-        const result = await clearTransactionalDataService(role);
+        const authUser = await requireAuth(req, ["superadmin"]);
+        const result = await clearTransactionalDataService(authUser.role);
         return sendJson(res, 200, result);
       }
 
@@ -337,11 +409,43 @@ const server = http.createServer(async (req, res) => {
         const result = await createUserService(body.id, body.name, body.phone, body.email || null, body.role);
         return sendJson(res, 200, { success: true, result });
       }
+      if (pathname === "/api/notifications/read") {
+        const result = await markNotificationReadService(body.notificationId, body.userId || "admin");
+        return sendJson(res, 200, result);
+      }
+      if (pathname === "/api/notifications/read-all") {
+        const result = await markAllNotificationsReadService(body.userId || "admin");
+        return sendJson(res, 200, result);
+      }
+      if (pathname === "/api/notifications/subscribe") {
+        const result = await registerPushSubscriptionService(body);
+        return sendJson(res, 200, result);
+      }
+      if (pathname === "/api/notifications/revoke") {
+        const result = await revokePushSubscriptionService(body);
+        return sendJson(res, 200, result);
+      }
+      if (pathname === "/api/notifications/preferences") {
+        const result = await updateNotificationPreferencesService(body.userId || "admin", body.preferences || {});
+        return sendJson(res, 200, result);
+      }
+      if (pathname === "/api/notifications/test") {
+        const result = await sendTestNotificationService(body.userId || "admin");
+        return sendJson(res, 200, result);
+      }
+      if (pathname === "/api/notifications/cron/reminders") {
+        const secret = body.secret || parsedUrl.searchParams.get("secret") || undefined;
+        const result = await runScheduledRemindersService(secret);
+        return sendJson(res, 200, result);
+      }
     }
 
     // 404 Not Found
     return sendJson(res, 404, { error: "Route not found", path: pathname });
   } catch (err: any) {
+    if (err instanceof AuthError) {
+      return sendJson(res, err.statusCode, { error: err.code, message: err.message });
+    }
     console.error(`[API Error] ${method} ${pathname}:`, err);
     return sendJson(res, 500, { error: err.message || "Internal server error" });
   }

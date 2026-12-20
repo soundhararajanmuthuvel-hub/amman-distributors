@@ -310,7 +310,10 @@ function AdminBackupPage() {
 
       setCreationPhase(lang === "ta" ? "பதிவிறக்கத்தை தயார் செய்கிறது..." : "Preparing download...");
 
-      const totalRecs = Object.values(res.manifest?.recordCounts || {}).reduce((a: any, b: any) => a + b, 0);
+      const totalRecs: number = Object.values(res.manifest?.recordCounts || {}).reduce(
+        (a: number, b: unknown) => a + (typeof b === "number" ? b : Number(b) || 0),
+        0
+      );
 
       setCreatedBackup({
         fileName: res.fileName,
@@ -457,18 +460,18 @@ function AdminBackupPage() {
                 {lang === "ta" ? "காப்புப்பிரதி, இறக்குமதி & சர்வர் இடமாற்றம்" : "Backup, Import & Migration System"}
               </h2>
               <div className="flex flex-wrap items-center gap-2 mt-1">
-                <Pill tone="info" className="text-[10px] font-semibold tracking-wider">
-                  TEST: Vercel / Aiven MySQL
-                </Pill>
+                <span className="text-[10px] font-semibold tracking-wider">
+                  <Pill tone="info">TEST: Vercel / Aiven MySQL</Pill>
+                </span>
                 <ArrowRight className="size-3 text-muted-foreground" />
-                <Pill tone="success" className="text-[10px] font-semibold tracking-wider">
-                  PRODUCTION: Hostinger VPS
-                </Pill>
+                <span className="text-[10px] font-semibold tracking-wider">
+                  <Pill tone="success">PRODUCTION: Hostinger VPS</Pill>
+                </span>
               </div>
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <StatusPill status="CONFIRMED" label="System Integrity: Valid" />
+            <StatusPill status="System Integrity: Valid" />
           </div>
         </div>
       </Card>
@@ -655,9 +658,9 @@ function AdminBackupPage() {
                     Direct export from schema with foreign key integrity and safe decimal formatting.
                   </p>
                 </div>
-                <Pill tone="primary" className="text-xs font-bold">
-                  {BACKUP_TABLE_CATALOG.length} Tables
-                </Pill>
+                <span className="text-xs font-bold">
+                  <Pill tone="primary">{BACKUP_TABLE_CATALOG.length} Tables</Pill>
+                </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs max-h-64 overflow-y-auto pr-1">
@@ -707,30 +710,44 @@ function AdminBackupPage() {
                 badge: "Lightweight",
               },
             ].map((card) => (
-              <Card
+              <div
                 key={card.type}
+                role="button"
+                tabIndex={0}
                 onClick={() => setBackupType(card.type)}
-                className={`cursor-pointer transition-all border-2 p-4 flex flex-col justify-between ${
-                  backupType === card.type
-                    ? "border-primary bg-primary/5 shadow-md shadow-primary/10"
-                    : "border-border hover:border-border/80"
-                }`}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setBackupType(card.type);
+                  }
+                }}
+                className="text-left focus:outline-none"
               >
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="font-bold text-foreground text-sm">{card.title}</span>
-                    <Pill tone={backupType === card.type ? "primary" : "neutral"} className="text-[10px]">
-                      {card.badge}
-                    </Pill>
+                <Card
+                  className={`h-full cursor-pointer transition-all border-2 p-4 flex flex-col justify-between ${
+                    backupType === card.type
+                      ? "border-primary bg-primary/5 shadow-md shadow-primary/10"
+                      : "border-border hover:border-border/80"
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="font-bold text-foreground text-sm">{card.title}</span>
+                      <span className="text-[10px]">
+                        <Pill tone={backupType === card.type ? "primary" : "neutral"}>
+                          {card.badge}
+                        </Pill>
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground leading-relaxed">{card.desc}</p>
                   </div>
-                  <p className="text-xs text-muted-foreground leading-relaxed">{card.desc}</p>
-                </div>
-                <div className="mt-4 pt-2 border-t border-border flex items-center justify-between">
-                  <span className="text-xs font-semibold text-primary">
-                    {backupType === card.type ? "✓ Selected" : "Click to select"}
-                  </span>
-                </div>
-              </Card>
+                  <div className="mt-4 pt-2 border-t border-border flex items-center justify-between">
+                    <span className="text-xs font-semibold text-primary">
+                      {backupType === card.type ? "✓ Selected" : "Click to select"}
+                    </span>
+                  </div>
+                </Card>
+              </div>
             ))}
           </div>
 
@@ -744,7 +761,7 @@ function AdminBackupPage() {
                     Selected modules must include their prerequisites to ensure a restorable package.
                   </p>
                 </div>
-                <Btn variant="secondary" size="sm" onClick={handleResolveDependencies}>
+                <Btn variant="soft" size="sm" onClick={handleResolveDependencies}>
                   Add Required Dependencies
                 </Btn>
               </div>
@@ -929,7 +946,7 @@ function AdminBackupPage() {
                   </div>
                 </div>
                 <Btn
-                  variant="secondary"
+                  variant="soft"
                   size="sm"
                   onClick={() => triggerDownload(createdBackup.fileName, createdBackup.content)}
                   className="flex items-center gap-1.5"
@@ -1026,8 +1043,7 @@ function AdminBackupPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <StatusPill
-                      status={dryRunResult.valid ? "CONFIRMED" : "CANCELLED"}
-                      label={dryRunResult.valid ? "Integrity: Verified" : "Errors Detected"}
+                      status={dryRunResult.valid ? "Integrity: Verified" : "Errors Detected"}
                     />
                     <Pill tone="info">Schema v{dryRunResult.manifest.schemaVersion}</Pill>
                   </div>
@@ -1282,9 +1298,9 @@ function AdminBackupPage() {
                     <p className="font-bold text-foreground text-sm">{item.title}</p>
                     <p className="text-xs text-muted-foreground mt-0.5">{item.desc}</p>
                   </div>
-                  <Pill tone="info" className="text-[10px]">
-                    {item.status}
-                  </Pill>
+                  <span className="text-[10px]">
+                    <Pill tone="info">{item.status}</Pill>
+                  </span>
                 </div>
               ))}
             </div>
@@ -1299,7 +1315,7 @@ function AdminBackupPage() {
         <div className="space-y-6">
           <div className="flex items-center justify-between">
             <SectionTitle>{lang === "ta" ? "காப்புப்பிரதி வரலாறு" : "Backup History"}</SectionTitle>
-            <Btn variant="secondary" size="sm" onClick={loadHistory} disabled={loadingHistory}>
+            <Btn variant="soft" size="sm" onClick={loadHistory} disabled={loadingHistory}>
               <RefreshCw className={`size-3.5 mr-1.5 ${loadingHistory ? "animate-spin" : ""}`} />
               <span>Refresh</span>
             </Btn>
@@ -1351,7 +1367,7 @@ function AdminBackupPage() {
                           )}
                         </td>
                         <td className="p-3">
-                          <StatusPill status="CONFIRMED" label={b.status} />
+                          <StatusPill status={b.status} />
                         </td>
                       </tr>
                     ))
@@ -1401,7 +1417,7 @@ function AdminBackupPage() {
                         <td className="p-3 text-muted-foreground">{r.recordsSkipped}</td>
                         <td className="p-3">{r.durationMs} ms</td>
                         <td className="p-3">
-                          <StatusPill status="CONFIRMED" label={r.status} />
+                          <StatusPill status={r.status} />
                         </td>
                         <td className="p-3">{r.createdAt.slice(0, 19).replace("T", " ")}</td>
                       </tr>

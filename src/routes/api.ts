@@ -38,6 +38,17 @@ import {
   postApiBackupDryRun,
   postApiBackupImport,
   postApiClearData,
+  getApiNotifications,
+  getApiNotificationDevices,
+  getApiNotificationPreferences,
+  getApiVapidPublicKey,
+  postApiNotificationRead,
+  postApiNotificationReadAll,
+  postApiNotificationSubscribe,
+  postApiNotificationRevoke,
+  postApiNotificationPreferences,
+  postApiNotificationTest,
+  postApiNotificationReminders,
 } from "../server/api-controllers";
 
 
@@ -76,6 +87,11 @@ export const APIRoute = createFileRoute("/api" as any)({
         if (path.endsWith("/duty-state")) return await toJsonResponse(getApiDutyState(fakeEvent));
         if (path.endsWith("/backup/history") || path.endsWith("/backups/history")) return await toJsonResponse(getApiBackupHistory(fakeEvent));
         if (path.endsWith("/backup/restore-history") || path.endsWith("/backups/restore-history")) return await toJsonResponse(getApiRestoreHistory(fakeEvent));
+        if (path.endsWith("/notifications/devices")) return await toJsonResponse(getApiNotificationDevices(fakeEvent));
+        if (path.endsWith("/notifications/preferences")) return await toJsonResponse(getApiNotificationPreferences(fakeEvent));
+        if (path.endsWith("/notifications/vapid-public-key")) return await toJsonResponse(getApiVapidPublicKey(fakeEvent));
+        if (path.endsWith("/notifications/cron/reminders")) return await toJsonResponse(postApiNotificationReminders(fakeEvent));
+        if (path.endsWith("/notifications")) return await toJsonResponse(getApiNotifications(fakeEvent));
 
         return new Response(JSON.stringify({ error: "API_ROUTE_NOT_FOUND" }), { status: 404 });
       },
@@ -113,6 +129,13 @@ export const APIRoute = createFileRoute("/api" as any)({
         if (path.endsWith("/attendance")) return await toJsonResponse(postApiAttendance(fakeEvent as any));
         if (path.endsWith("/closing")) return await toJsonResponse(postApiClosing(fakeEvent as any));
         if (path.endsWith("/user") || path.endsWith("/users")) return await toJsonResponse(postApiUser(fakeEvent as any));
+        if (path.endsWith("/notifications/read-all")) return await toJsonResponse(postApiNotificationReadAll(fakeEvent as any));
+        if (path.endsWith("/notifications/read")) return await toJsonResponse(postApiNotificationRead(fakeEvent as any));
+        if (path.endsWith("/notifications/subscribe")) return await toJsonResponse(postApiNotificationSubscribe(fakeEvent as any));
+        if (path.endsWith("/notifications/revoke")) return await toJsonResponse(postApiNotificationRevoke(fakeEvent as any));
+        if (path.endsWith("/notifications/preferences")) return await toJsonResponse(postApiNotificationPreferences(fakeEvent as any));
+        if (path.endsWith("/notifications/test")) return await toJsonResponse(postApiNotificationTest(fakeEvent as any));
+        if (path.endsWith("/notifications/cron/reminders")) return await toJsonResponse(postApiNotificationReminders(fakeEvent as any));
 
         return new Response(JSON.stringify({ error: "API_ROUTE_NOT_FOUND" }), { status: 404 });
       }

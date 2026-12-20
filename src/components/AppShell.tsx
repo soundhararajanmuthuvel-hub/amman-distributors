@@ -14,6 +14,7 @@ import {
   Milk,
   Languages,
 } from "lucide-react";
+import { NotificationBell } from "./NotificationBell";
 
 export interface NavItem {
   to: string;
@@ -144,6 +145,9 @@ export function AppShell({
               </div>
             </div>
             <div className="flex items-center gap-2">
+              {/* Notification Bell */}
+              <NotificationBell />
+
               {/* Header Language Toggle Pill for Mobile & Desktop */}
               <button
                 type="button"

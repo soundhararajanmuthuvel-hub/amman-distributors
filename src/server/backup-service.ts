@@ -128,34 +128,35 @@ export function sanitizeRecordForBackup(tableName: string, record: any): any {
 }
 
 /**
- * Queries all rows for a given module from MySQL (or returns fallback data)
+ * Queries all rows for a given module from MySQL.
+ * Distinguishes an empty table from a missing or failing table.
+ * NEVER silently returns [] on database errors.
  */
-async function queryModuleData(moduleName: BackupModuleName): Promise<any[]> {
+async function queryModuleData(
+  moduleName: BackupModuleName,
+  connection?: any
+): Promise<{ rows: any[]; missing?: boolean; error?: string }> {
   const tableName = MODULE_TO_TABLE[moduleName];
-  if (!poolConnection) {
-    return [];
+  const executor = connection || poolConnection;
+  if (!executor) {
+    return { rows: [], missing: true, error: "Database connection is not configured." };
   }
 
   try {
-    const [rows] = await poolConnection.query<any[]>(`SELECT * FROM \`${tableName}\``);
-    return Array.isArray(rows)
-      ? rows.map((r) => sanitizeRecordForBackup(tableName, r))
+    const [rows] = await executor.query(`SELECT * FROM \`${tableName}\``);
+    const cleaned = Array.isArray(rows)
+      ? rows.map((r: any) => sanitizeRecordForBackup(tableName, r))
       : [];
+    return { rows: cleaned };
   } catch (err: any) {
-    // If table doesn't exist yet (e.g. company table), return default company record
-    if (moduleName === "company") {
-      return [
-        {
-          id: DEFAULT_COMPANY_ID,
-          name: DEFAULT_COMPANY_NAME,
-          gstin: "33ABLCS8843GZZY",
-          address: "Amman Distributors, Kumbakonam, Tamil Nadu",
-          phone: "+91 9876543210",
-        },
-      ];
-    }
-    console.warn(`[Backup] Table ${tableName} query warning:`, err.message);
-    return [];
+    const isMissingTable =
+      err?.code === "ER_NO_SUCH_TABLE" ||
+      (typeof err?.message === "string" && err.message.includes("doesn't exist"));
+    return {
+      rows: [],
+      missing: isMissingTable,
+      error: `Failed to query table '${tableName}': ${err?.message || "Unknown database error"}`,
+    };
   }
 }
 
@@ -212,37 +213,95 @@ export async function createBackupService(params: {
   const dataMap: Record<string, any[]> = {};
   const recordCounts: Record<string, number> = {};
   const checksums: Record<string, string> = {};
+  const tablesExported: string[] = [];
+  const tablesMissing: string[] = [];
+  const failedQueries: { module: string; table: string; error: string }[] = [];
+  const filesMissing: { storageKey: string; relatedRecord: string; reason: string }[] = [];
   let totalRecords = 0;
 
   // Query each module & calculate SHA-256
   for (const mod of modulesToExport) {
-    const rows = await queryModuleData(mod);
-    dataMap[mod] = rows;
-    recordCounts[mod] = rows.length;
-    totalRecords += rows.length;
+    const tableName = MODULE_TO_TABLE[mod];
+    const result = await queryModuleData(mod);
+    if (result.error) {
+      if (result.missing) {
+        tablesMissing.push(tableName);
+      }
+      failedQueries.push({ module: mod, table: tableName, error: result.error });
+      continue;
+    }
 
-    const moduleJson = JSON.stringify(rows);
+    dataMap[mod] = result.rows;
+    recordCounts[mod] = result.rows.length;
+    totalRecords += result.rows.length;
+    tablesExported.push(tableName);
+
+    const moduleJson = JSON.stringify(result.rows);
     checksums[mod] = calculateSha256(moduleJson);
   }
 
-  // Collect file attachments metadata if requested
-  const attachments: StorageAttachment[] = [];
-  if (includeFiles && dataMap.purchaseInvoices) {
-    for (const inv of dataMap.purchaseInvoices) {
-      if (inv.billPhoto && typeof inv.billPhoto === "string") {
+  // If any required table is missing or failed to query, abort backup creation
+  if (failedQueries.length > 0) {
+    const details = failedQueries.map((f) => `${f.table}: ${f.error}`).join("; ");
+    throw new Error(
+      `Backup creation aborted. ${failedQueries.length} of ${modulesToExport.length} table(s) failed or are missing: ${details}`
+    );
+  }
+
+  // Collect actual binary file attachments if requested
+  const attachments: (StorageAttachment & { contentBase64?: string })[] = [];
+  const purchaseInvoicesList = dataMap["purchaseInvoices"];
+  if (includeFiles && purchaseInvoicesList) {
+    for (const inv of purchaseInvoicesList) {
+      const storageKey = inv.billPhoto ?? inv.bill_photo;
+      if (!storageKey || typeof storageKey !== "string") continue;
+
+      const exists = await storage.exists(storageKey);
+      if (!exists) {
+        filesMissing.push({
+          storageKey,
+          relatedRecord: `purchase_invoices:${inv.id}`,
+          reason: "File not found in configured storage backend.",
+        });
+        continue;
+      }
+
+      try {
+        const fileBuffer = await storage.download(storageKey);
+        const binaryChecksum = crypto.createHash("sha256").update(fileBuffer).digest("hex");
+        const safeBillNo = String(inv.billNo ?? inv.bill_no ?? inv.id).replace(/[^a-zA-Z0-9_-]/g, "_");
         attachments.push({
           fileId: `att_${inv.id}`,
-          storageKey: inv.billPhoto,
-          fileName: `bill_${inv.billNo?.replace(/[^a-zA-Z0-9_-]/g, "_") || inv.id}.jpg`,
+          storageKey,
+          fileName: `bill_${safeBillNo}.jpg`,
           mimeType: "image/jpeg",
-          size: 0,
-          checksum: calculateSha256(inv.billPhoto),
+          size: fileBuffer.length,
+          checksum: binaryChecksum,
           relatedRecord: `purchase_invoices:${inv.id}`,
           category: "purchase_bill",
+          contentBase64: fileBuffer.toString("base64"),
+        });
+      } catch (fileErr: any) {
+        filesMissing.push({
+          storageKey,
+          relatedRecord: `purchase_invoices:${inv.id}`,
+          reason: fileErr?.message || "Failed to read file bytes from storage.",
         });
       }
     }
   }
+
+  const backupStatus = filesMissing.length > 0 ? "INCOMPLETE" : "COMPLETED";
+  const validationReport = {
+    tablesExpected: modulesToExport.length,
+    tablesExported: tablesExported.length,
+    tablesMissing,
+    recordsExported: totalRecords,
+    failedQueries,
+    filesIncluded: attachments.length,
+    filesMissing,
+    checksumStatus: "VERIFIED" as const,
+  };
 
   const manifest: BackupManifest = {
     backupFormat: "amman-distributors",
@@ -290,13 +349,13 @@ export async function createBackupService(params: {
   const sizeBytes = Buffer.byteLength(finalContent, "utf-8");
   const overallChecksum = calculateSha256(finalContent);
 
-  // Record in backup_history table
+  // Record in backup_history table with accurate status and validation report
   if (poolConnection) {
     try {
       await poolConnection.query(
         `INSERT INTO backup_history 
           (id, file_name, backup_type, created_by, company_id, size_bytes, records_count, files_count, is_encrypted, checksum_sha256, status, metadata)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'COMPLETED', ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           `bkp_${Date.now()}`,
           fileName,
@@ -308,7 +367,8 @@ export async function createBackupService(params: {
           attachments.length,
           !!params.password,
           overallChecksum,
-          JSON.stringify({ modules: modulesToExport, manifest }),
+          backupStatus,
+          JSON.stringify({ modules: modulesToExport, manifest, validationReport }),
         ]
       );
     } catch (err) {
@@ -418,6 +478,24 @@ export async function validateBackupService(
       errors.push(
         `Backup integrity verification failed: SHA-256 checksum mismatch for module '${mod}'. Expected: ${expectedHash}, Calculated: ${calculatedHash}`
       );
+    }
+  }
+
+  // Verify embedded attachment binary checksums when present
+  const files = Array.isArray(parsed.files) ? parsed.files : [];
+  for (const att of files) {
+    if (att && typeof att.contentBase64 === "string") {
+      try {
+        const buf = Buffer.from(att.contentBase64, "base64");
+        const actualChecksum = crypto.createHash("sha256").update(buf).digest("hex");
+        if (att.checksum && actualChecksum !== att.checksum) {
+          errors.push(
+            `Attachment checksum mismatch for '${att.fileName || att.storageKey}'. Expected: ${att.checksum}, Calculated: ${actualChecksum}`
+          );
+        }
+      } catch {
+        errors.push(`Failed to decode binary content for attachment '${att.fileName || att.storageKey}'.`);
+      }
     }
   }
 
@@ -540,9 +618,9 @@ export async function dryRunImportService(
   }
 
   // Check Foreign Key Relationships
-  const customerIds = new Set((pkg.data.customers || []).map((c) => String(c.id)));
-  const productIds = new Set((pkg.data.products || []).map((p) => String(p.id)));
-  const supplierIds = new Set((pkg.data.suppliers || []).map((s) => String(s.id)));
+  const customerIds = new Set((pkg.data["customers"] || []).map((c) => String(c.id)));
+  const productIds = new Set((pkg.data["products"] || []).map((p) => String(p.id)));
+  const supplierIds = new Set((pkg.data["suppliers"] || []).map((s) => String(s.id)));
 
   // If DB exists, load existing keys
   if (poolConnection) {
@@ -561,21 +639,21 @@ export async function dryRunImportService(
   }
 
   // Validate sales customer relationships
-  for (const s of pkg.data.sales || []) {
+  for (const s of pkg.data["sales"] || []) {
     if (s.customerId && !customerIds.has(String(s.customerId))) {
       errors.push(`Sale '${s.id}' references missing Customer ID '${s.customerId}'.`);
     }
   }
 
   // Validate sale items product relationships
-  for (const item of pkg.data.saleItems || []) {
+  for (const item of pkg.data["saleItems"] || []) {
     if (item.productId && !productIds.has(String(item.productId))) {
       errors.push(`Sale Item '${item.id}' references missing Product ID '${item.productId}'.`);
     }
   }
 
   // Validate purchase invoices supplier relationships
-  for (const inv of pkg.data.purchaseInvoices || []) {
+  for (const inv of pkg.data["purchaseInvoices"] || []) {
     if (inv.supplierId && !supplierIds.has(String(inv.supplierId))) {
       errors.push(`Purchase Invoice '${inv.id}' references missing Supplier ID '${inv.supplierId}'.`);
     }
@@ -623,9 +701,9 @@ export async function executeImportService(params: {
 
   // 1. Dry run verification
   const dryRun = await dryRunImportService(rawContent, {
-    password,
+    ...(password ? { password } : {}),
     mode,
-    targetCompanyId: params.targetCompanyId,
+    ...(params.targetCompanyId ? { targetCompanyId: params.targetCompanyId } : {}),
   });
 
   if (!dryRun.valid) {
@@ -667,38 +745,45 @@ export async function executeImportService(params: {
 
   if (poolConnection) {
     const connection = await poolConnection.getConnection();
+    let fkChecksDisabled = false;
     try {
       await connection.beginTransaction();
 
-      // If FULL_RESTORE, truncate / clear existing tables in reverse dependency order
+      // If FULL_RESTORE, clear existing tables in reverse dependency order
       if (mode === "FULL_RESTORE") {
         const reverseOrder = [...BACKUP_MODULE_ORDER].reverse();
         await connection.query("SET FOREIGN_KEY_CHECKS = 0;");
+        fkChecksDisabled = true;
         for (const mod of reverseOrder) {
           const tableName = MODULE_TO_TABLE[mod];
           try {
             await connection.query(`DELETE FROM \`${tableName}\``);
-          } catch {
-            // Ignore if table does not exist
+          } catch (delErr: any) {
+            const isMissing =
+              delErr?.code === "ER_NO_SUCH_TABLE" ||
+              (typeof delErr?.message === "string" && delErr.message.includes("doesn't exist"));
+            if (!isMissing) throw delErr;
           }
         }
-        await connection.query("SET FOREIGN_KEY_CHECKS = 1;");
       }
 
-      // Import tables in forward dependency order
+      // Import tables in forward dependency order (cache SHOW COLUMNS per table)
+      const columnCache = new Map<string, Set<string>>();
       for (const mod of BACKUP_MODULE_ORDER) {
         const rows = pkg.data[mod];
         if (!rows || rows.length === 0) continue;
 
         const tableName = MODULE_TO_TABLE[mod];
+        let validColumns = columnCache.get(tableName);
+        if (!validColumns) {
+          const [cols] = await connection.query<any[]>(`SHOW COLUMNS FROM \`${tableName}\``);
+          validColumns = new Set((cols || []).map((c) => c.Field));
+          columnCache.set(tableName, validColumns);
+        }
 
         for (const r of rows) {
           const keys = Object.keys(r);
           if (keys.length === 0) continue;
-
-          // Convert camelCase keys to snake_case column names if needed, or query column list
-          const [cols] = await connection.query<any[]>(`SHOW COLUMNS FROM \`${tableName}\``);
-          const validColumns = new Set((cols || []).map((c) => c.Field));
 
           const cleanRow: Record<string, any> = {};
           for (const k of keys) {
@@ -778,6 +863,13 @@ export async function executeImportService(params: {
       await connection.rollback();
       throw new Error(`Database import failed during transaction: ${err.message}. Rolled back completely.`);
     } finally {
+      if (fkChecksDisabled) {
+        try {
+          await connection.query("SET FOREIGN_KEY_CHECKS = 1;");
+        } catch {
+          // Ensure connection is still released
+        }
+      }
       connection.release();
     }
   } else {
@@ -821,7 +913,7 @@ export async function executeImportService(params: {
     recordsImported,
     recordsUpdated,
     recordsSkipped,
-    safetyBackupFileName,
+    ...(safetyBackupFileName ? { safetyBackupFileName } : {}),
     reconciliation,
   };
 }
@@ -830,14 +922,14 @@ export async function executeImportService(params: {
  * Helper to compute stock, cash, sales, and purchase reconciliations
  */
 export function calculateReconciliation(data: Record<string, any[]>): ReconciliationReport {
-  const products = data.products || [];
-  const purchases = data.purchaseInvoices || [];
-  const purchaseItems = data.purchaseInvoiceItems || [];
-  const sales = data.sales || [];
-  const saleItems = data.saleItems || [];
-  const returns = data.returns || [];
-  const allocations = data.allocationItems || [];
-  const cashTx = data.cashTransactions || [];
+  const products = data["products"] || [];
+  const purchases = data["purchaseInvoices"] || [];
+  const purchaseItems = data["purchaseInvoiceItems"] || [];
+  const sales = data["sales"] || [];
+  const saleItems = data["saleItems"] || [];
+  const returns = data["returns"] || [];
+  const allocations = data["allocationItems"] || [];
+  const cashTx = data["cashTransactions"] || [];
 
   // 1. Stock Reconciliation
   let totalExpectedPieces = 0;
@@ -1032,7 +1124,7 @@ export async function getBackupSystemStatusService(): Promise<{
 }> {
   const dbCheck = await checkBackupDatabaseConnection();
   const history = await getBackupHistoryService();
-  const lastBackup = history.length > 0 ? history[0] : null;
+  const lastBackup = history.length > 0 && history[0] ? history[0] : null;
 
   return {
     database: dbCheck,

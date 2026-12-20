@@ -21,6 +21,7 @@ import { Route as AdminCustomersRouteImport } from './routes/admin.customers'
 import { Route as AdminDutyRouteImport } from './routes/admin.duty'
 import { Route as AdminMoreRouteImport } from './routes/admin.more'
 import { Route as AdminNewsaleRouteImport } from './routes/admin.newsale'
+import { Route as AdminNotificationsRouteImport } from './routes/admin.notifications'
 import { Route as AdminProductsRouteImport } from './routes/admin.products'
 import { Route as AdminPurchaseRouteImport } from './routes/admin.purchase'
 import { Route as AdminReportsRouteImport } from './routes/admin.reports'
@@ -96,6 +97,11 @@ const AdminMoreRoute = AdminMoreRouteImport.update({
 const AdminNewsaleRoute = AdminNewsaleRouteImport.update({
   id: '/newsale',
   path: '/newsale',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminNotificationsRoute = AdminNotificationsRouteImport.update({
+  id: '/notifications',
+  path: '/notifications',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminProductsRoute = AdminProductsRouteImport.update({
@@ -191,6 +197,7 @@ export interface FileRoutesByFullPath {
   '/admin/duty': typeof AdminDutyRoute
   '/admin/more': typeof AdminMoreRoute
   '/admin/newsale': typeof AdminNewsaleRoute
+  '/admin/notifications': typeof AdminNotificationsRoute
   '/admin/products': typeof AdminProductsRoute
   '/admin/purchase': typeof AdminPurchaseRoute
   '/admin/reports': typeof AdminReportsRoute
@@ -219,6 +226,7 @@ export interface FileRoutesByTo {
   '/admin/duty': typeof AdminDutyRoute
   '/admin/more': typeof AdminMoreRoute
   '/admin/newsale': typeof AdminNewsaleRoute
+  '/admin/notifications': typeof AdminNotificationsRoute
   '/admin/products': typeof AdminProductsRoute
   '/admin/purchase': typeof AdminPurchaseRoute
   '/admin/reports': typeof AdminReportsRoute
@@ -250,6 +258,7 @@ export interface FileRoutesById {
   '/admin/duty': typeof AdminDutyRoute
   '/admin/more': typeof AdminMoreRoute
   '/admin/newsale': typeof AdminNewsaleRoute
+  '/admin/notifications': typeof AdminNotificationsRoute
   '/admin/products': typeof AdminProductsRoute
   '/admin/purchase': typeof AdminPurchaseRoute
   '/admin/reports': typeof AdminReportsRoute
@@ -282,6 +291,7 @@ export interface FileRouteTypes {
     | '/admin/duty'
     | '/admin/more'
     | '/admin/newsale'
+    | '/admin/notifications'
     | '/admin/products'
     | '/admin/purchase'
     | '/admin/reports'
@@ -310,6 +320,7 @@ export interface FileRouteTypes {
     | '/admin/duty'
     | '/admin/more'
     | '/admin/newsale'
+    | '/admin/notifications'
     | '/admin/products'
     | '/admin/purchase'
     | '/admin/reports'
@@ -340,6 +351,7 @@ export interface FileRouteTypes {
     | '/admin/duty'
     | '/admin/more'
     | '/admin/newsale'
+    | '/admin/notifications'
     | '/admin/products'
     | '/admin/purchase'
     | '/admin/reports'
@@ -449,6 +461,13 @@ declare module '@tanstack/react-router' {
       path: '/newsale'
       fullPath: '/admin/newsale'
       preLoaderRoute: typeof AdminNewsaleRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/notifications': {
+      id: '/admin/notifications'
+      path: '/notifications'
+      fullPath: '/admin/notifications'
+      preLoaderRoute: typeof AdminNotificationsRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/products': {
@@ -575,6 +594,7 @@ interface AdminRouteChildren {
   AdminDutyRoute: typeof AdminDutyRoute
   AdminMoreRoute: typeof AdminMoreRoute
   AdminNewsaleRoute: typeof AdminNewsaleRoute
+  AdminNotificationsRoute: typeof AdminNotificationsRoute
   AdminProductsRoute: typeof AdminProductsRoute
   AdminPurchaseRoute: typeof AdminPurchaseRoute
   AdminReportsRoute: typeof AdminReportsRoute
@@ -598,6 +618,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminDutyRoute: AdminDutyRoute,
   AdminMoreRoute: AdminMoreRoute,
   AdminNewsaleRoute: AdminNewsaleRoute,
+  AdminNotificationsRoute: AdminNotificationsRoute,
   AdminProductsRoute: AdminProductsRoute,
   AdminPurchaseRoute: AdminPurchaseRoute,
   AdminReportsRoute: AdminReportsRoute,

@@ -200,7 +200,7 @@ async function runBackupTestSuite() {
   // --- TEST 07: Schema Version Mismatch (Newer Unsupported Version) ---
   {
     const parsed: BackupPackage = JSON.parse(createTestBackupPackage());
-    parsed.manifest.schemaVersion = "9.9"; // Far future version
+    parsed.manifest.schemaVersion = "9.9" as any; // Far future version
     const val = await validateBackupService(JSON.stringify(parsed));
     assert("TEST 07A: Future schema version is rejected", val.valid, false);
     assert(
@@ -414,7 +414,7 @@ async function runBackupTestSuite() {
     assert("TEST 25: Schema version 1.0 is valid", (await olderSupported).valid, true);
 
     const parsed: BackupPackage = JSON.parse(createTestBackupPackage());
-    parsed.manifest.backupVersion = "99.0";
+    parsed.manifest.backupVersion = "99.0" as any;
     const unsupported = await validateBackupService(JSON.stringify(parsed));
     assert("TEST 26: Unsupported backup version rejected", unsupported.valid, false);
   }

@@ -15,6 +15,7 @@ import {
   useConfirm,
 } from "@/components/kit";
 import type { PayMode } from "@/lib/types";
+import { PwaInstallCard } from "@/components/PwaInstallCard";
 
 export const Route = createFileRoute("/field/more")({ component: FieldMore });
 
@@ -39,6 +40,9 @@ function FieldMore() {
 
   return (
     <div className="space-y-4">
+      {/* PWA Install Promotion */}
+      <PwaInstallCard />
+
       <SectionTitle>Submit return</SectionTitle>
       <Card className="space-y-3">
         <Field label="Product">

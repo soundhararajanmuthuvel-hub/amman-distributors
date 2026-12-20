@@ -31,9 +31,35 @@ import {
   assignmentStockAllocations,
   assignmentAuditLogs,
 } from "../db/schema";
-import { db } from "../db";
+import { db, poolConnection } from "../db";
 import { eq, and, sql, desc, inArray } from "drizzle-orm";
+import {
+  sendNotificationService,
+  getNotificationsService,
+  markNotificationReadService,
+  markAllNotificationsReadService,
+  registerPushSubscriptionService,
+  revokePushSubscriptionService,
+  getUserPushDevicesService,
+  getNotificationPreferencesService,
+  updateNotificationPreferencesService,
+  sendTestNotificationService,
+  runScheduledRemindersService,
+} from "./notification-service";
 
+export {
+  sendNotificationService,
+  getNotificationsService,
+  markNotificationReadService,
+  markAllNotificationsReadService,
+  registerPushSubscriptionService,
+  revokePushSubscriptionService,
+  getUserPushDevicesService,
+  getNotificationPreferencesService,
+  updateNotificationPreferencesService,
+  sendTestNotificationService,
+  runScheduledRemindersService,
+};
 
 /**
  * Shared services layer representing database actions
@@ -1037,6 +1063,15 @@ export const addPurchaseService = async (
           status: purchaseStatus,
         },
       });
+
+      // Dispatch business notification for confirmed purchase
+      sendNotificationService({
+        recipientRole: "admin",
+        type: "purchase",
+        title: "New Purchase Invoice Confirmed",
+        body: `Incoming stock from ${pu.supplier} — Bill #${pu.billNo} (₹${Number(finalInvoiceGrandTotal).toFixed(2)}) confirmed.`,
+        targetUrl: "/admin/purchase",
+      }).catch(console.error);
     }
 
     return {
@@ -1303,6 +1338,16 @@ export const allocateStockService = async (
       entityId: allocationId,
       newData: al,
     });
+
+    // Notify assigned salesman about stock allocation
+    sendNotificationService({
+      recipientUserId: al.salesmanId,
+      type: "stock",
+      title: "Stock Allocation Ready",
+      body: `Your route stock allocation for ${al.date} has been loaded (${al.items.length} items). Please verify stock.`,
+      targetUrl: "/field/stock",
+      priority: "high",
+    }).catch(console.error);
   });
 };
 
@@ -1328,6 +1373,14 @@ export const markAttendanceService = async (userId: string, date: string, checkI
       checkIn: checkInTime,
       status: "present",
     });
+
+    sendNotificationService({
+      recipientRole: "admin",
+      type: "attendance",
+      title: "Salesman Attendance Check-In",
+      body: `Salesman marked attendance for ${date} at ${checkInTime}.`,
+      targetUrl: "/admin/attendance",
+    }).catch(console.error);
   }
 };
 
@@ -1360,6 +1413,14 @@ export const closeDayService = async (userId: string, date: string, checkOutTime
     .update(attendance)
     .set({ status: "closed", closedAt: checkOutTime, workingDuration: duration })
     .where(and(eq(attendance.userId, userId), eq(attendance.date, new Date(date))));
+
+  sendNotificationService({
+    recipientRole: "admin",
+    type: "closing",
+    title: "Day Closing Submitted",
+    body: `Salesman completed day closing for ${date} at ${checkOutTime} (duration: ${duration || "N/A"}).`,
+    targetUrl: "/admin/closing",
+  }).catch(console.error);
 };
 
 // --- 8. Sales Actions ---
@@ -1561,7 +1622,7 @@ export const recordSaleService = async (
       newData: sl,
     });
 
-    return {
+    const result = {
       id: saleId,
       date: sl.date,
       time: sl.time,
@@ -1573,6 +1634,52 @@ export const recordSaleService = async (
       status: finalStatus,
       mode: sl.mode,
     };
+
+    // Dispatch real business notifications asynchronously
+    (async () => {
+      try {
+        if (!db) return;
+        const custMatch = await db.select({ name: customers.name }).from(customers).where(eq(customers.id, sl.customerId)).limit(1);
+        const custName = custMatch[0]?.name || "Customer";
+
+        // 1. General sale notification
+        await sendNotificationService({
+          recipientRole: "admin",
+          type: "sales",
+          title: serverTotal >= 2000 ? "Significant Sale Recorded" : "New Sale Recorded",
+          body: `${custName} — ₹${serverTotal.toFixed(2)} (${sl.mode.toUpperCase()}) by Salesman ${sl.salesmanId}`,
+          targetUrl: "/admin/sales",
+          priority: serverTotal >= 3000 ? "high" : "normal",
+        });
+
+        // 2. Sales Trend Alert check
+        const priorSales = await db
+          .select({ total: sales.total })
+          .from(sales)
+          .where(eq(sales.customerId, sl.customerId))
+          .orderBy(desc(sales.date))
+          .limit(10);
+
+        if (priorSales.length >= 3) {
+          const avg = priorSales.reduce((acc, curr) => acc + Number(curr.total), 0) / priorSales.length;
+          if (avg > 0 && serverTotal <= avg * 0.75) {
+            await sendNotificationService({
+              recipientRole: "admin",
+              type: "sales",
+              title: "Sales trend attention",
+              body: `Sales trend attention: ${custName} purchased below their usual quantity (₹${serverTotal.toFixed(0)} vs typical ₹${avg.toFixed(0)}).`,
+              targetUrl: `/admin/customer/${sl.customerId}`,
+              eventKey: `sales_trend_${sl.customerId}_${sl.date}`,
+              cooldownMinutes: 720,
+            });
+          }
+        }
+      } catch (err) {
+        console.warn("[Notification] Sale notification failed:", err);
+      }
+    })();
+
+    return result;
   });
 };
 
@@ -2006,20 +2113,32 @@ export const evaluateStaffAvailabilityService = async (businessDate: string, per
     // 7. Add notification if duty is required
     if (decision.status !== "NOT_REQUIRED") {
       let notifTitle = "Staffing Alert";
+      let recipientRole: "admin" | "supervisor" = "admin";
+      let recipientUserId: string | null = null;
+
       if (decision.assignmentType === "SUPERVISOR") {
         notifTitle = "Supervisor Backup Required";
+        recipientUserId = primaryUserId;
+        if (!recipientUserId) recipientRole = "supervisor";
       } else if (decision.assignmentType === "SENIOR_MANAGEMENT") {
         notifTitle = "Senior Management Backup Required";
+        recipientRole = "admin";
       } else if (decision.assignmentType === "TWO_PERSON_SENIOR") {
         notifTitle = "Critical Staffing Level — 2 Senior Managers Required";
+        recipientRole = "admin";
       }
 
-      await tx.insert(notifications).values({
-        id: `notif_duty_${Date.now()}`,
+      sendNotificationService({
+        recipientUserId,
+        recipientRole: recipientUserId ? undefined : recipientRole,
+        type: "duty",
         title: notifTitle,
-        message: decision.description,
-        type: decision.badgeLevel === "RED" ? "alert" : "warning",
-      });
+        body: decision.description,
+        targetUrl: "/admin/duty",
+        priority: decision.badgeLevel === "RED" ? "urgent" : "high",
+        eventKey: `duty_${decision.assignmentType}_${businessDate}`,
+        cooldownMinutes: 60,
+      }).catch(console.error);
     }
 
     return {
@@ -2169,6 +2288,15 @@ export const acceptTemporaryDutyService = async (params: {
         metadata: { userId, userRole, sequence: 1 },
       });
 
+      sendNotificationService({
+        recipientRole: "admin",
+        type: "duty",
+        title: "Temporary Duty Accepted",
+        body: `Duty coverage for ${assignment.businessDate} has been accepted by ${userId}. Stock allocation is now unlocked.`,
+        targetUrl: "/admin/duty",
+        priority: "high",
+      }).catch(console.error);
+
       return { success: true, status: "ACCEPTED", primaryUserId: userId };
     }
 
@@ -2213,6 +2341,16 @@ export const acceptTemporaryDutyService = async (params: {
           metadata: { userId, userRole, sequence: 1 },
         });
 
+        // Notify other senior managers that first person accepted and second is required
+        sendNotificationService({
+          recipientRole: "admin",
+          type: "duty",
+          title: "First Manager Accepted Duty",
+          body: `First senior manager (${userId}) accepted duty for ${assignment.businessDate}. Second senior manager acceptance is urgently required.`,
+          targetUrl: "/admin/duty",
+          priority: "urgent",
+        }).catch(console.error);
+
         return { success: true, status: "FIRST_PERSON_ACCEPTED", primaryUserId: userId };
       }
 
@@ -2247,6 +2385,16 @@ export const acceptTemporaryDutyService = async (params: {
         newStatus: "ACCEPTED",
         metadata: { primaryUserId: primaryUser, secondaryUserId: userId, sequence: 2 },
       });
+
+      // Both managers accepted
+      sendNotificationService({
+        recipientRole: "admin",
+        type: "duty",
+        title: "Two-Person Duty Fully Confirmed",
+        body: `Both senior managers have accepted duty for ${assignment.businessDate}. Stock allocation is now unlocked.`,
+        targetUrl: "/admin/duty",
+        priority: "high",
+      }).catch(console.error);
 
       return {
         success: true,
@@ -2529,6 +2677,14 @@ export const completeTemporaryDutyClosingService = async (params: {
       newStatus: "COMPLETED",
       metadata: { closedBy: userId },
     });
+
+    sendNotificationService({
+      recipientRole: "admin",
+      type: "duty",
+      title: "Temporary Duty Completed",
+      body: `Temporary duty closing and returns reconciled by ${userId}.`,
+      targetUrl: "/admin/duty",
+    }).catch(console.error);
 
     return { success: true, status: "COMPLETED" };
   });

@@ -9,6 +9,7 @@ import {
   date,
   json,
   text,
+  index,
 } from "drizzle-orm/mysql-core";
 
 // 1. Users Table
@@ -17,7 +18,8 @@ export const users = mysqlTable("users", {
   name: varchar("name", { length: 100 }).notNull(),
   phone: varchar("phone", { length: 20 }).notNull(),
   email: varchar("email", { length: 100 }),
-  role: mysqlEnum("role", ["admin", "supervisor", "salesman"]).notNull().default("salesman"),
+  passwordHash: varchar("password_hash", { length: 255 }),
+  role: mysqlEnum("role", ["superadmin", "admin", "supervisor", "salesman"]).notNull().default("salesman"),
   active: boolean("active").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow().onUpdateNow(),
@@ -391,14 +393,33 @@ export const customerPurchaseTrends = mysqlTable("customer_purchase_trends", {
 });
 
 // 21. Notifications Table
-export const notifications = mysqlTable("notifications", {
-  id: varchar("id", { length: 50 }).primaryKey(),
-  title: varchar("title", { length: 150 }).notNull(),
-  message: varchar("message", { length: 250 }).notNull(),
-  type: varchar("type", { length: 50 }).notNull().default("info"), // info, warning, alert
-  read: boolean("read").notNull().default(false),
-  createdAt: timestamp("created_at").defaultNow(),
-});
+export const notifications = mysqlTable(
+  "notifications",
+  {
+    id: varchar("id", { length: 50 }).primaryKey(),
+    companyId: varchar("company_id", { length: 50 }).default("amman_distributors"),
+    recipientUserId: varchar("recipient_user_id", { length: 50 }),
+    type: varchar("type", { length: 50 }).notNull().default("info"), // sales, stock, attendance, leave, duty, closing, security, alert, info
+    title: varchar("title", { length: 150 }).notNull(),
+    message: varchar("message", { length: 500 }).notNull(),
+    body: text("body"),
+    targetUrl: varchar("target_url", { length: 250 }),
+    entityType: varchar("entity_type", { length: 50 }),
+    entityId: varchar("entity_id", { length: 50 }),
+    eventKey: varchar("event_key", { length: 150 }),
+    priority: varchar("priority", { length: 20 }).default("normal"), // normal, high, urgent
+    read: boolean("read").notNull().default(false),
+    readAt: timestamp("read_at"),
+    createdAt: timestamp("created_at").defaultNow(),
+    expiresAt: timestamp("expires_at"),
+  },
+  (table) => [
+    index("idx_notif_recipient").on(table.recipientUserId),
+    index("idx_notif_read_at").on(table.readAt),
+    index("idx_notif_created_at").on(table.createdAt),
+    index("idx_notif_event_key").on(table.eventKey),
+  ]
+);
 
 // 22. Audit Logs Table
 export const auditLogs = mysqlTable("audit_logs", {
@@ -510,4 +531,49 @@ export const restoreHistory = mysqlTable("restore_history", {
   errorDetails: text("error_details"),
   createdAt: timestamp("created_at").defaultNow(),
 });
+
+// 30. Push Subscriptions Table
+export const pushSubscriptions = mysqlTable(
+  "push_subscriptions",
+  {
+    id: varchar("id", { length: 50 }).primaryKey(),
+    userId: varchar("user_id", { length: 50 }).notNull(),
+    endpoint: text("endpoint").notNull(),
+    p256dh: varchar("p256dh", { length: 255 }).notNull(),
+    auth: varchar("auth", { length: 255 }).notNull(),
+    deviceLabel: varchar("device_label", { length: 100 }),
+    platform: varchar("platform", { length: 50 }),
+    userAgent: varchar("user_agent", { length: 255 }),
+    createdAt: timestamp("created_at").defaultNow(),
+    lastSeenAt: timestamp("last_seen_at").defaultNow(),
+    revokedAt: timestamp("revoked_at"),
+    lastDeliveryAt: timestamp("last_delivery_at"),
+    lastDeliveryStatus: varchar("last_delivery_status", { length: 50 }),
+  },
+  (table) => [
+    index("idx_push_sub_user").on(table.userId),
+    index("idx_push_sub_revoked").on(table.revokedAt),
+  ]
+);
+
+// 31. Notification Preferences Table
+export const notificationPreferences = mysqlTable(
+  "notification_preferences",
+  {
+    id: varchar("id", { length: 50 }).primaryKey(),
+    userId: varchar("user_id", { length: 50 }).notNull().unique(),
+    enabled: boolean("enabled").notNull().default(true),
+    categories: json("categories"),
+    quietHoursEnabled: boolean("quiet_hours_enabled").notNull().default(false),
+    quietHoursStart: varchar("quiet_hours_start", { length: 10 }).default("22:00"),
+    quietHoursEnd: varchar("quiet_hours_end", { length: 10 }).default("06:00"),
+    soundEnabled: boolean("sound_enabled").notNull().default(true),
+    vibrationEnabled: boolean("vibration_enabled").notNull().default(true),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow(),
+  },
+  (table) => [
+    index("idx_notif_pref_user").on(table.userId),
+  ]
+);
+
 
