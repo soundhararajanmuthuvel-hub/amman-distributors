@@ -141,4 +141,4 @@ export const APIRoute = createFileRoute("/api" as any)({
       }
     }
   }
-});
+} as any);
