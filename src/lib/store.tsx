@@ -4,10 +4,17 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { seedState, todayStr, dayOffset } from "./seed";
+import {
+  createDemoSeedState,
+  DEMO_STATE_KEY,
+  isDemoFlagSet,
+  setDemoFlag,
+} from "./demo-data";
 import type {
   AppState,
   Allocation,
@@ -55,6 +62,37 @@ function load(): AppState {
   }
 }
 
+function loadDemo(): AppState {
+  const seed = createDemoSeedState();
+  if (typeof window === "undefined") return seed;
+  try {
+    const raw = window.localStorage.getItem(DEMO_STATE_KEY);
+    if (!raw) return seed;
+    const parsed = JSON.parse(raw) as Partial<AppState>;
+    if (!parsed.products?.length) return seed;
+    return {
+      ...seed,
+      ...parsed,
+      users: parsed.users ?? seed.users,
+      products: parsed.products,
+      suppliers: parsed.suppliers ?? seed.suppliers,
+      supplierPrices: parsed.supplierPrices ?? seed.supplierPrices,
+      cashTransactions: parsed.cashTransactions ?? seed.cashTransactions,
+      customers: parsed.customers ?? seed.customers,
+      salesmen: parsed.salesmen ?? seed.salesmen,
+      attendance: parsed.attendance ?? seed.attendance,
+      purchases: parsed.purchases ?? seed.purchases,
+      allocations: parsed.allocations ?? seed.allocations,
+      sales: parsed.sales ?? seed.sales,
+      returns: parsed.returns ?? seed.returns,
+      openingStock: parsed.openingStock ?? seed.openingStock,
+      today: parsed.today ?? seed.today,
+    };
+  } catch {
+    return seed;
+  }
+}
+
 interface Ctx {
   state: AppState;
   set: (fn: (s: AppState) => AppState) => void;
@@ -87,6 +125,10 @@ interface Ctx {
   upsertUser: (u: User) => Promise<void>;
   deleteUser: (id: string) => Promise<void>;
   syncWithServer: () => Promise<void>;
+  isDemoMode: boolean;
+  enterDemoMode: (role?: Role, salesmanId?: string) => void;
+  exitDemoMode: () => void;
+  resetDemoData: () => void;
   evaluateDailyDuty: (date?: string) => Promise<void>;
   updateStaffAvailability: (params: {
     userId: string;
@@ -118,6 +160,8 @@ const StoreContext = createContext<Ctx | null>(null);
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AppState>(() => seedState());
   const [hydrated, setHydrated] = useState(false);
+  const [isDemoMode, setIsDemoMode] = useState(false);
+  const initialized = useRef(false);
 
   // Define Capacitor-compatible base API URL
   const getApiUrl = useCallback((path: string) => {
@@ -125,20 +169,36 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return `${base}${path}`;
   }, []);
 
+  const apiFetch = useCallback(
+    (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      if (isDemoMode) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ demo: true, skipped: true }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      return fetch(input, init);
+    },
+    [isDemoMode],
+  );
+
   // Sync state from Drizzle database endpoints
   const syncWithServer = useCallback(async () => {
+    if (isDemoMode) return;
     try {
-      const resProducts = await fetch(getApiUrl("/api/products")).then((r) => r.json());
-      const resSuppliers = await fetch(getApiUrl("/api/suppliers")).then((r) => r.json());
-      const resSupplierPrices = await fetch(getApiUrl("/api/supplier-prices")).then((r) => r.json());
-      const resCashTransactions = await fetch(getApiUrl("/api/cash-transactions")).then((r) => r.json());
-      const resCustomers = await fetch(getApiUrl("/api/customers")).then((r) => r.json());
-      const resSales = await fetch(getApiUrl("/api/sales")).then((r) => r.json());
-      const resReturns = await fetch(getApiUrl("/api/returns")).then((r) => r.json());
-      const resPurchases = await fetch(getApiUrl("/api/purchases")).then((r) => r.json());
-      const resAllocations = await fetch(getApiUrl("/api/allocations")).then((r) => r.json());
-      const resAttendance = await fetch(getApiUrl("/api/attendance")).then((r) => r.json());
-      const resDuty = await fetch(getApiUrl(`/api/duty-state?date=${state.today}`)).then((r) => r.json()).catch(() => null);
+      const resProducts = await apiFetch(getApiUrl("/api/products")).then((r) => r.json());
+      const resSuppliers = await apiFetch(getApiUrl("/api/suppliers")).then((r) => r.json());
+      const resSupplierPrices = await apiFetch(getApiUrl("/api/supplier-prices")).then((r) => r.json());
+      const resCashTransactions = await apiFetch(getApiUrl("/api/cash-transactions")).then((r) => r.json());
+      const resCustomers = await apiFetch(getApiUrl("/api/customers")).then((r) => r.json());
+      const resSales = await apiFetch(getApiUrl("/api/sales")).then((r) => r.json());
+      const resReturns = await apiFetch(getApiUrl("/api/returns")).then((r) => r.json());
+      const resPurchases = await apiFetch(getApiUrl("/api/purchases")).then((r) => r.json());
+      const resAllocations = await apiFetch(getApiUrl("/api/allocations")).then((r) => r.json());
+      const resAttendance = await apiFetch(getApiUrl("/api/attendance")).then((r) => r.json());
+      const resDuty = await apiFetch(getApiUrl(`/api/duty-state?date=${state.today}`)).then((r) => r.json()).catch(() => null);
 
       setState((s) => ({
         ...s,
@@ -161,9 +221,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     } catch (e) {
       console.warn("Failed to synchronize with MySQL server, using local store:", e);
     }
-  }, [getApiUrl]);
+  }, [apiFetch, getApiUrl, isDemoMode, state.today]);
 
   useEffect(() => {
+    if (initialized.current) return;
+    initialized.current = true;
+    if (isDemoFlagSet()) {
+      setIsDemoMode(true);
+      setState(loadDemo());
+      setHydrated(true);
+      return;
+    }
     setState(load());
     setHydrated(true);
     syncWithServer();
@@ -172,27 +240,54 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(KEY, JSON.stringify(state));
+      window.localStorage.setItem(isDemoMode ? DEMO_STATE_KEY : KEY, JSON.stringify(state));
     } catch {
       /* quota */
     }
-  }, [state, hydrated]);
+  }, [state, hydrated, isDemoMode]);
 
   const set = useCallback((fn: (s: AppState) => AppState) => setState((s) => fn(s)), []);
+  const enterDemoMode = useCallback((role: Role = "admin", salesmanId?: string) => {
+    setDemoFlag(true);
+    setIsDemoMode(true);
+    setState({ ...loadDemo(), session: { role, salesmanId } });
+  }, []);
+  const exitDemoMode = useCallback(() => {
+    setDemoFlag(false);
+    setIsDemoMode(false);
+    setState({ ...load(), session: null });
+  }, []);
+  const resetDemoData = useCallback(() => {
+    setState({ ...createDemoSeedState(), session: state.session });
+  }, [state.session]);
 
   const value = useMemo<Ctx>(() => {
     return {
       state,
       set,
+      isDemoMode,
+      enterDemoMode,
+      exitDemoMode,
+      resetDemoData,
       login: (role, salesmanId) => set((s) => ({ ...s, session: { role, salesmanId } })),
-      logout: () => set((s) => ({ ...s, session: null })),
+      logout: () => {
+        if (isDemoMode) {
+          exitDemoMode();
+          return;
+        }
+        set((s) => ({ ...s, session: null }));
+      },
       reset: async () => {
+        if (isDemoMode) {
+          resetDemoData();
+          return;
+        }
         try {
           window.localStorage.removeItem(KEY);
         } catch {}
         setState({ ...seedState(), session: null });
         try {
-          await fetch(getApiUrl("/api/admin/clear-data"), {
+          await apiFetch(getApiUrl("/api/admin/clear-data"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ userRole: state.session?.role || "admin" }),
@@ -349,7 +444,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               clientTransactionId: pu.clientTransactionId || `tx_${Date.now()}`,
             },
           };
-          await fetch(getApiUrl("/api/purchase"), {
+          await apiFetch(getApiUrl("/api/purchase"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
@@ -390,7 +485,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
         // Persist cancellation to backend
         try {
-          await fetch(getApiUrl("/api/purchase/cancel"), {
+          await apiFetch(getApiUrl("/api/purchase/cancel"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -416,7 +511,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             userId: state.session?.salesmanId || "admin",
             allocation: a,
           };
-          await fetch(getApiUrl("/api/allocation"), {
+          await apiFetch(getApiUrl("/api/allocation"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
@@ -446,7 +541,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           };
         });
         try {
-          await fetch(getApiUrl("/api/attendance"), {
+          await apiFetch(getApiUrl("/api/attendance"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -470,7 +565,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           ),
         }));
         try {
-          await fetch(getApiUrl("/api/closing"), {
+          await apiFetch(getApiUrl("/api/closing"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -505,12 +600,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           sales: [newSale, ...s.sales],
         }));
 
+        if (isDemoMode) return newSale;
+
         try {
           const payload = {
             userId: state.session?.salesmanId || "admin",
             sale: newSale,
           };
-          const res = await fetch(getApiUrl("/api/sale"), {
+          const res = await apiFetch(getApiUrl("/api/sale"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
@@ -537,7 +634,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               clientTransactionId: r.clientTransactionId || `tx_ret_${Date.now()}`,
             },
           };
-          await fetch(getApiUrl("/api/return"), {
+          await apiFetch(getApiUrl("/api/return"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
@@ -566,7 +663,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             : [...s.products, p],
         }));
         try {
-          await fetch(getApiUrl("/api/product"), {
+          await apiFetch(getApiUrl("/api/product"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ product: p }),
@@ -584,7 +681,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             : [...s.suppliers, sup],
         }));
         try {
-          await fetch(getApiUrl("/api/supplier"), {
+          await apiFetch(getApiUrl("/api/supplier"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ supplier: sup }),
@@ -596,7 +693,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       addSupplierPayment: async (payment) => {
         try {
-          await fetch(getApiUrl("/api/supplier-payment"), {
+          await apiFetch(getApiUrl("/api/supplier-payment"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -617,7 +714,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             : [...s.customers, c],
         }));
         try {
-          await fetch(getApiUrl("/api/customer"), {
+          await apiFetch(getApiUrl("/api/customer"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ customer: c }),
@@ -635,7 +732,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             : [...s.salesmen, sm],
         }));
         try {
-          await fetch(getApiUrl("/api/user"), {
+          await apiFetch(getApiUrl("/api/user"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -659,7 +756,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             : [...s.users, u],
         }));
         try {
-          await fetch(getApiUrl("/api/user"), {
+          await apiFetch(getApiUrl("/api/user"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -684,7 +781,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       evaluateDailyDuty: async (date) => {
         const d = date || state.today;
         try {
-          await fetch(getApiUrl("/api/duty/evaluate"), {
+          await apiFetch(getApiUrl("/api/duty/evaluate"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ date: d, userId: state.session?.salesmanId || "admin" }),
@@ -697,7 +794,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       updateStaffAvailability: async (params) => {
         const d = params.date || state.today;
         try {
-          await fetch(getApiUrl("/api/duty/update-availability"), {
+          await apiFetch(getApiUrl("/api/duty/update-availability"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -716,7 +813,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       acceptTemporaryDuty: async (params) => {
         try {
-          await fetch(getApiUrl("/api/duty/accept"), {
+          await apiFetch(getApiUrl("/api/duty/accept"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(params),
@@ -728,7 +825,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       allocateDutyStock: async (params) => {
         try {
-          await fetch(getApiUrl("/api/duty/allocate-stock"), {
+          await apiFetch(getApiUrl("/api/duty/allocate-stock"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(params),
@@ -740,7 +837,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       completeDutyClosing: async (params) => {
         try {
-          await fetch(getApiUrl("/api/duty/closing"), {
+          await apiFetch(getApiUrl("/api/duty/closing"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(params),
@@ -752,7 +849,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       syncWithServer,
     };
-  }, [state, set, syncWithServer, getApiUrl]);
+  }, [
+    state, set, syncWithServer, getApiUrl, apiFetch, isDemoMode,
+    enterDemoMode, exitDemoMode, resetDemoData,
+  ]);
 
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

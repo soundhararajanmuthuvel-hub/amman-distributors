@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
-import { ShieldCheck, ClipboardList, Truck, Lock, Loader2, AlertCircle } from "lucide-react";
+import { ShieldCheck, ClipboardList, Truck, Lock, Loader2, AlertCircle, Sparkles } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { Btn, Card, Field, Input } from "@/components/kit";
 import type { Role } from "@/lib/types";
@@ -25,7 +25,7 @@ export const Route = createFileRoute("/")({
 });
 
 function Login() {
-  const { state, login } = useStore();
+  const { state, login, enterDemoMode } = useStore();
   const navigate = useNavigate();
 
   // Real credential login state
@@ -90,6 +90,11 @@ function Login() {
       login(role);
       navigate({ to: "/admin" });
     }
+  };
+
+  const goClientDemo = () => {
+    enterDemoMode("admin");
+    navigate({ to: "/admin" });
   };
 
   const roles: { value: Role; label: string; desc: string; icon: React.ReactNode }[] = [
@@ -173,6 +178,23 @@ function Login() {
               )}
             </Btn>
           </form>
+        </Card>
+
+        <Card className="space-y-3 border-amber-300 bg-amber-50 shadow-sm dark:border-amber-700 dark:bg-amber-950/30">
+          <div>
+            <p className="text-sm font-bold text-amber-950 dark:text-amber-100">Want to explore the app?</p>
+            <p className="mt-1 text-xs text-amber-900/80 dark:text-amber-200/80">
+              Browse a sample workspace without signing in. Demo changes stay on this device.
+            </p>
+          </div>
+          <Btn
+            type="button"
+            className="w-full gap-2 bg-amber-500 text-white hover:bg-amber-600"
+            onClick={goClientDemo}
+          >
+            <Sparkles className="size-4" />
+            Explore Client Demo
+          </Btn>
         </Card>
 
         {import.meta.env.DEV && (

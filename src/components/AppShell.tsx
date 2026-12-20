@@ -13,6 +13,7 @@ import {
   LogOut,
   Milk,
   Languages,
+  RotateCcw,
 } from "lucide-react";
 import { NotificationBell } from "./NotificationBell";
 
@@ -52,7 +53,7 @@ export function AppShell({
   children: ReactNode;
 }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const { logout } = useStore();
+  const { logout, isDemoMode, resetDemoData, exitDemoMode } = useStore();
   const { lang, toggleLang, t } = useLang();
   const navigate = useNavigate();
 
@@ -133,7 +134,39 @@ export function AppShell({
       </aside>
 
       <div className="flex min-h-screen w-full flex-col">
-        <header className="sticky top-0 z-30 border-b border-border bg-card/90 backdrop-blur">
+        {isDemoMode && (
+          <div className="sticky top-0 z-50 border-b border-amber-300 bg-amber-100 px-3 py-2 text-amber-950 shadow-sm dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+            <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-3 gap-y-2">
+              <span className="rounded-full bg-amber-300 px-2 py-1 text-[10px] font-black tracking-wide dark:bg-amber-800">
+                DEMO ENVIRONMENT
+              </span>
+              <p className="min-w-[180px] flex-1 text-xs font-medium">
+                Sample data only — not connected to live business records.
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={resetDemoData}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 px-2.5 py-1.5 text-xs font-bold hover:bg-amber-200 dark:hover:bg-amber-900"
+                >
+                  <RotateCcw className="size-3.5" />
+                  Reset Demo Data
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    exitDemoMode();
+                    navigate({ to: "/" });
+                  }}
+                  className="rounded-lg bg-amber-800 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-900 dark:bg-amber-200 dark:text-amber-950 dark:hover:bg-amber-100"
+                >
+                  Exit
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        <header className={`sticky z-30 border-b border-border bg-card/90 backdrop-blur ${isDemoMode ? "top-[84px] sm:top-[52px]" : "top-0"}`}>
           <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white p-0.5 shadow-sm border border-border lg:hidden">
