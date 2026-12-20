@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
-    "start": "node dist/server/index.js",
+    "start": "node -e \"const fs=require('fs'),cp=require('child_process'); if(!fs.existsSync('dist/server/index.js')){ console.log('[Render] dist/server/index.js missing — running scripts/build-render.cjs...'); cp.execSync('node scripts/build-render.cjs',{stdio:'inherit'}); }\" && node dist/server/index.js",
     "build:server": "node scripts/build-render.cjs",
     "start:server": "node dist/server/index.js",
     "db:migrate": "node dist/scripts/migrate-db.js",
